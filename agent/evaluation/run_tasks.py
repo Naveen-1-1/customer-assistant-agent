@@ -1,13 +1,16 @@
-r"""Run τ²-bench tasks with the simulated customer against the baseline.
+r"""Run τ²-bench tasks with the simulated customer against the baseline or the proposed agent.
 
     python -m agent.evaluation.run_tasks --cases 19 --trials 5 --out test_cases \
         --model poolside/laguna-xs-2.1 --user-model poolside/laguna-xs-2.1
+    python -m agent.evaluation.run_tasks --agent proposed --cases 19 --trials 1 --out test_cases \
+        --model poolside/laguna-xs-2.1 --user-model poolside/laguna-xs-2.1
 
 Each conversation starts from a fresh copy of the store and writes one folder,
-`<out>/case-<task>/runs/run-<n>/`, with `trajectory.json`, `reward.json` and `config.json`
-(see `agent/evaluation/outputs.py`). Run numbers continue from the folders already there, filling
-gaps first, so deleting an invalid run and running `--trials 1` again replaces it.
-Without `--out`, folders go to `var/eval/<timestamp>/` (not tracked by git).
+`<out>/case-<task>/runs/<group>/run-<n>/`, with `trajectory.json`, `reward.json` and
+`config.json` (see `agent/evaluation/outputs.py`). The group defaults to `baseline` for the
+baseline and `automated-testing` for the proposed agent. Run numbers continue from the folders
+already there, filling gaps first, so deleting an invalid run and running `--trials 1` again
+replaces it. Without `--out`, folders go to `var/eval/<timestamp>/` (not tracked by git).
 """
 
 import argparse
@@ -20,10 +23,11 @@ from pathlib import Path
 
 from langchain_core.rate_limiters import InMemoryRateLimiter
 
-from agent.baseline.agent import FIRST_MESSAGE, BaselineAgent
+from agent.agents import AGENTS, make_agent
+from agent.baseline.agent import FIRST_MESSAGE
 from agent.baseline.model_client import InfraError
 from agent.evaluation.grader import db_state, load_db, load_tasks
-from agent.evaluation.outputs import next_run_numbers, notes, run_folder, write_run
+from agent.evaluation.outputs import call_event, next_run_numbers, notes, run_folder, write_run
 from agent.evaluation.simulated_customer import OPENERS, CustomerSimulator, stop_reason
 from agent.settings import Settings, get_settings
 from agent.store import InMemoryBackend, RetailStore
@@ -56,7 +60,7 @@ async def run_conversation(
     limiter: InMemoryRateLimiter,
 ) -> tuple[dict, list[dict], dict]:
     """One conversation. Returns its summary, its events and the store's final state."""
-    conv_id = f"{task['id']}-baseline-run{n}-{uuid.uuid4().hex[:6]}"
+    conv_id = f"{task['id']}-{args.agent}-run{n}-{uuid.uuid4().hex[:6]}"
     store = RetailStore(InMemoryBackend(load_db()))
     events: list[dict] = []
     started = time.monotonic()
@@ -69,7 +73,7 @@ async def run_conversation(
         conv_id=conv_id,
         started_at=datetime.now().isoformat(),
         task_id=task["id"],
-        agent="baseline",
+        agent=args.agent,
         mode="simulated",
         model=args.model,
         user_model=args.user_model,
@@ -83,7 +87,7 @@ async def run_conversation(
     sim = CustomerSimulator(task, settings, limiter, args.user_model)
     status, termination, agent = "ok", "max_turns", None
     try:
-        agent = BaselineAgent(store, settings, limiter, args.model)
+        agent = make_agent(args.agent, store, settings, limiter, args.model)
         agent_text = FIRST_MESSAGE
         log("agent", text=agent_text)
         seen_calls = 0
@@ -100,14 +104,8 @@ async def run_conversation(
                 break
             agent_text, stuck = await agent.reply(said)
             for c in agent.tools.calls[seen_calls:]:
-                log(
-                    "tool",
-                    name=c.name,
-                    arguments=c.arguments,
-                    result=c.result[:2000],
-                    error=c.error,
-                    write=c.write,
-                )
+                kind, data = call_event(c)
+                log(kind, **data)
             seen_calls = len(agent.tools.calls)
             log("agent", text=agent_text)
             if reason:
@@ -142,8 +140,11 @@ async def main(args: argparse.Namespace) -> None:
     out = args.out or settings.var_dir / "eval" / datetime.now().strftime("%Y%m%d-%H%M%S")
     tasks = load_tasks()
     # Run numbers are chosen up front, so concurrent runs never pick the same folder.
+    group = args.group or ("baseline" if args.agent == "baseline" else "automated-testing")
     jobs = [
-        (tasks[c], n) for c in args.cases.split(",") for n in next_run_numbers(out, c, args.trials)
+        (tasks[c], n)
+        for c in args.cases.split(",")
+        for n in next_run_numbers(out, c, args.trials, group)
     ]
     sem = asyncio.Semaphore(args.concurrency)
 
@@ -152,7 +153,7 @@ async def main(args: argparse.Namespace) -> None:
             summary, events, final = await run_conversation(task, n, args, settings, limiter)
             if summary["status"] == "infra_error" and args.retry_infra:
                 summary, events, final = await run_conversation(task, n, args, settings, limiter)
-            folder = run_folder(out, task["id"], n)
+            folder = run_folder(out, task["id"], n, group)
             g = write_run(folder, task, events, final)
             print(
                 f"{folder}: {g['verdict']} (end state match={g['end_state_match']}, "
@@ -169,6 +170,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     p.add_argument("--cases", required=True, help="comma-separated τ²-bench task ids")
+    p.add_argument("--agent", choices=list(AGENTS), default="baseline", help="agent to run")
+    p.add_argument(
+        "--group",
+        help="runs subfolder (default: baseline for the baseline, automated-testing for the "
+        "proposed agent)",
+    )
     p.add_argument("--model", required=True, help="NIM model id for the agent")
     p.add_argument("--user-model", required=True, help="NIM model id for the simulated customer")
     p.add_argument("--trials", type=int, default=1, help="runs per case")

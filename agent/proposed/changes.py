@@ -1,0 +1,290 @@
+"""Two-phase writes: preview a change on a copy of the store, show the customer an exact
+summary, and make the change only after they confirm it.
+
+The preview runs the store's own write methods (through `BaselineTools`, as the baseline's
+calls do) on a throwaway copy of the current store. So the numbers on the card are the ones the
+real write would produce, and the store's rules decide what's possible: nothing here restates
+the policy. The card is written from those results by code, not by the model.
+
+When the changes asked for can't all be made (each works alone, but one blocks another, e.g. a
+return and an exchange on the same delivered order), the customer gets a **choice card**
+instead: one option per largest set of the changes that can all run, each with its preview,
+and picks one by number. The pick isn't a yes: the chosen option then goes on a confirmation
+card, so every change runs only after the same clear yes.
+"""
+
+import re
+from dataclasses import dataclass
+from itertools import combinations
+
+from agent.baseline.tools import WRITE_TOOLS, BaselineTools
+from agent.store import InMemoryBackend, RetailStore, StoreError
+from agent.store.schema import Order, User, UserAddress
+
+# Every change to an order or a profile. The hand-off to a human isn't a change to confirm.
+HELD_TOOLS = WRITE_TOOLS - {"transfer_to_human_agents"}
+# Changes after which the order can't be changed in the same way again (policy: an item change
+# on a pending order, and a return or exchange on a delivered one, happen once per order).
+ONCE_PER_ORDER = {
+    "modify_pending_order_items": "Items in a pending order can be changed only once, so make "
+    "sure these are all the items you want to change.",
+    "exchange_delivered_order_items": "A delivered order can have only one return or exchange, "
+    "so make sure these are all the items you want to exchange.",
+    "return_delivered_order_items": "A delivered order can have only one return or exchange, so "
+    "make sure these are all the items you want to return.",
+}
+
+# A clear yes: an affirmative opening (after at most a few filler words), with nothing that
+# hedges or adds a condition. Anything else is not a confirmation.
+YES = re.compile(
+    r"^\W*(?:(?:oh|um+|uh+|well|great|perfect|alright|ah|hmm+|okay so|thanks|thank you)\W+){0,3}"
+    r"(?:yes|yeah|yep|yup|sure|ok|okay|confirm(?:ed)?|correct|go ahead|proceed|do it|"
+    r"please (?:do|proceed|go ahead)|absolutely|definitely|sounds good)\b",
+    re.IGNORECASE,
+)
+HEDGE = re.compile(
+    r"\b(?:but|wait|instead|except|not|don'?t|do not|hold on|actually|rather|unless|if)\b",
+    re.IGNORECASE,
+)
+
+
+def is_clear_yes(text: str) -> bool:
+    return bool(YES.match(text)) and not HEDGE.search(text)
+
+
+# A clear pick on the choice card: just the number ("2", "2 please"), or one "option N".
+JUST_NUMBER = re.compile(r"^\W*(?:option\s*)?([1-9])\W*(?:please|thanks|thank you)?\W*$", re.I)
+OPTION_N = re.compile(r"\boption\s*#?\s*([1-9])\b", re.IGNORECASE)
+
+
+def chosen_option(text: str, count: int) -> int | None:
+    """The 0-based option the customer clearly picked, or None."""
+    if HEDGE.search(text):
+        return None
+    m = JUST_NUMBER.match(text)
+    picks = [m.group(1)] if m else OPTION_N.findall(text)
+    if len(set(picks)) == 1 and 1 <= int(picks[0]) <= count:
+        return int(picks[0]) - 1
+    return None
+
+
+@dataclass
+class Change:
+    name: str
+    arguments: dict
+
+
+@dataclass
+class Outcome:
+    """One change as the preview ran it: the record before, the tool's result and the record
+    after (an `Order`, or a `User` for a profile change)."""
+
+    change: Change
+    result: str
+    error: bool
+    before: Order | User | None
+    after: Order | User | None
+    store: RetailStore  # the copy, as it stood after this change (for names and methods)
+
+
+def _record(store: RetailStore, change: Change) -> Order | User | None:
+    try:
+        if change.name == "modify_user_address":
+            return store.get_user(str(change.arguments.get("user_id")))
+        return store.get_order(str(change.arguments.get("order_id")))
+    except StoreError:
+        return None
+
+
+def preview(store: RetailStore, changes: list[Change]) -> list[Outcome]:
+    """Apply `changes` in order to a copy of `store`; the real store is untouched."""
+    copy = RetailStore(InMemoryBackend(store._db))
+    tools = BaselineTools(copy)
+    outcomes = []
+    for change in changes:
+        before = _record(copy, change)
+        result = tools.call(change.name, dict(change.arguments))
+        error = tools.calls[-1].error
+        after = None if error else _record(copy, change)
+        outcomes.append(Outcome(change, result, error, before, after, copy))
+    return outcomes
+
+
+MAX_OPTION_CHANGES = 5  # 2^5 previews at most
+
+
+def options_for(store: RetailStore, changes: list[Change]) -> list[list[Outcome]]:
+    """Each largest set of `changes` (in the order asked) that can all run, previewed. A set
+    contained in one already found isn't an option of its own."""
+    changes = changes[:MAX_OPTION_CHANGES]
+    found: list[set[int]] = []
+    out = []
+    for size in range(len(changes), 0, -1):
+        for combo in combinations(range(len(changes)), size):
+            if any(set(combo) <= f for f in found):
+                continue
+            outcomes = preview(store, [changes[i] for i in combo])
+            if not any(o.error for o in outcomes):
+                found.append(set(combo))
+                out.append(outcomes)
+    return out
+
+
+# --- the card ---------------------------------------------------------------------------------
+
+
+def money(x: float) -> str:
+    return f"${abs(x):,.2f}"
+
+
+def method(store: RetailStore, user_id: str, pm_id: str) -> str:
+    """A payment method as the customer knows it (never its internal id)."""
+    try:
+        pm = store.get_user(user_id).payment_methods[pm_id]
+    except (StoreError, KeyError):
+        return "the payment method you chose"
+    if pm.source == "credit_card":
+        return f"{pm.brand.title()} credit card ending in {pm.last_four}"
+    if pm.source == "gift_card":
+        return f"gift card (balance {money(pm.balance)})"
+    return "PayPal"
+
+
+def address(a: UserAddress) -> str:
+    line2 = f", {a.address2}" if a.address2 else ""
+    return f"{a.address1}{line2}, {a.city}, {a.state} {a.zip}, {a.country}"
+
+
+def options(o: dict[str, str]) -> str:
+    return ", ".join(f"{k} {v}" for k, v in o.items())
+
+
+def option_change(old: dict[str, str], new: dict[str, str]) -> str:
+    diff = [f"{k} {old.get(k, '?')} → {v}" for k, v in new.items() if old.get(k) != v]
+    return "; ".join(diff) or options(new)
+
+
+def _lines(o: Outcome) -> list[str]:
+    a, before, after, store = o.change.arguments, o.before, o.after, o.store
+    name = o.change.name
+    if name == "modify_user_address":
+        assert isinstance(before, User) and isinstance(after, User)
+        return [
+            f"Change your default address from {address(before.address)} to "
+            f"{address(after.address)}."
+        ]
+    assert isinstance(before, Order) and isinstance(after, Order)
+    oid, uid = after.order_id, after.user_id
+    if name == "cancel_pending_order":
+        items = ", ".join(f"{i.name} ({money(i.price)})" for i in before.items)
+        refunds = after.payment_history[len(before.payment_history) :]
+        out = [
+            f"Cancel the whole order {oid}, all {len(before.items)} items: {items}.",
+            f"Reason: {a.get('reason')}.",
+        ]
+        for r in refunds:
+            label = method(store, uid, r.payment_method_id)
+            when = "right away" if label.startswith("gift card") else "in 5-7 business days"
+            out.append(f"Refund: {money(r.amount)} back to your {label}, {when}.")
+        return out
+    if name == "modify_pending_order_items":
+        out = [f"Change items in order {oid} (pending):"]
+        for old, new in zip(before.items, after.items, strict=True):
+            if old.item_id != new.item_id:
+                out.append(
+                    f"- {old.name}: {option_change(old.options, new.options)}; "
+                    f"{money(old.price)} → {money(new.price)}"
+                    + (" (more than now)" if new.price > old.price else "")
+                )
+        old_total = sum(i.price for i in before.items)
+        new_total = sum(i.price for i in after.items)
+        pay = after.payment_history[-1]
+        label = method(store, uid, pay.payment_method_id)
+        out.append(f"New order total: {money(new_total)} (was {money(old_total)}).")
+        if pay.transaction_type == "refund":
+            out.append(f"The {money(pay.amount)} difference is refunded to your {label}.")
+        else:
+            out.append(f"The {money(pay.amount)} difference is charged to your {label}.")
+        return out
+    if name == "exchange_delivered_order_items":
+        out = [f"Exchange items in order {oid} (delivered):"]
+        for old_id, new_id in zip(a.get("item_ids", []), a.get("new_item_ids", []), strict=False):
+            old = next((i for i in before.items if i.item_id == old_id), None)
+            try:
+                _, new = store.get_item(new_id)
+            except StoreError:
+                continue
+            if old:
+                out.append(
+                    f"- {old.name}: {option_change(old.options, new.options)}; "
+                    f"{money(old.price)} → {money(new.price)}"
+                )
+        diff = after.exchange_price_difference or 0.0
+        label = method(store, uid, after.exchange_payment_method_id or "")
+        if diff < 0:
+            out.append(f"You get the {money(diff)} difference back, refunded to your {label}.")
+        elif diff > 0:
+            out.append(f"You pay the {money(diff)} difference, charged to your {label}.")
+        out.append("You'll get an email with how to send back the old items.")
+        return out
+    if name == "return_delivered_order_items":
+        returned = []
+        for item_id in a.get("item_ids", []):
+            item = next((i for i in before.items if i.item_id == item_id), None)
+            if item:
+                returned.append(item)
+        label = method(store, uid, after.return_payment_method_id or "")
+        listed = ", ".join(f"{i.name} ({money(i.price)})" for i in returned)
+        return [
+            f"Return from order {oid} (delivered): {listed}.",
+            f"Refund: {money(sum(i.price for i in returned))} back to your {label}.",
+            "You'll get an email with how and where to return the items.",
+        ]
+    if name == "modify_pending_order_address":
+        return [
+            f"Change the shipping address of order {oid} from {address(before.address)} to "
+            f"{address(after.address)}."
+        ]
+    if name == "modify_pending_order_payment":
+        paid = before.payment_history[0]
+        old = method(store, uid, paid.payment_method_id)
+        new = method(store, uid, str(a.get("payment_method_id")))
+        return [
+            f"Pay for order {oid} ({money(paid.amount)}) with your {new} instead of your "
+            f"{old}; the {old} gets the {money(paid.amount)} back."
+        ]
+    return [f"{name} on {oid}."]
+
+
+def summary(outcomes: list[Outcome]) -> str:
+    """What each previewed change will do, exactly, in the customer's terms."""
+    out = []
+    for o in outcomes:
+        out += _lines(o)
+        if o.change.name in ONCE_PER_ORDER:
+            out.append(ONCE_PER_ORDER[o.change.name])
+    return "\n".join(out)
+
+
+def confirmation_card(outcomes: list[Outcome]) -> str:
+    head = "Please confirm this change" if len(outcomes) == 1 else "Please confirm these changes"
+    return (
+        f"--- {head} (nothing changes until you reply yes) ---\n{summary(outcomes)}\n"
+        'Reply "yes" to confirm, or tell me what you\'d like to change.'
+    )
+
+
+def options_summary(options: list[list[Outcome]]) -> str:
+    return "\n".join(f"Option {k}:\n{summary(opt)}" for k, opt in enumerate(options, 1))
+
+
+def choice_card(options: list[list[Outcome]], reason: str) -> str:
+    other = "the other" if len(options) == 2 else "the others"
+    return (
+        "--- These changes can't all be made: please choose one option (nothing changes until "
+        "you choose) ---\n"
+        f'Why: once one option is made, the store won\'t accept {other} (it says: "{reason}").\n'
+        f"{options_summary(options)}\n"
+        'Reply with the option number (for example "1") to choose it; you\'ll then see its '
+        "summary to confirm. Or tell me what you'd like instead."
+    )

@@ -27,7 +27,9 @@ function toolLine(call) {
   const div = document.createElement("div");
   div.className = `tool text-muted font-monospace mb-1 ${$("showTools").checked ? "" : "d-none"}`;
   div.dataset.tool = "1";
-  const status = call.error ? "REFUSED" : call.write ? "WRITE" : "read";
+  const status = call.gate
+    ? ({ held: "HELD", conflict: "CONFLICT", amounts: "SENT BACK" }[call.gate] || "BLOCKED")
+    : call.error ? "REFUSED" : call.write ? "WRITE" : "read";
   div.textContent = `[${status}] ${call.name}(${JSON.stringify(call.arguments)}) → ${call.result.slice(0, 160)}`;
   $("chat").appendChild(div);
 }
@@ -38,6 +40,7 @@ function setOpen(open) {
   $("end").disabled = !open;
   $("start").disabled = open;
   $("task").disabled = open;
+  $("agent").disabled = open;
 }
 
 $("showTools").addEventListener("change", () => {
@@ -47,7 +50,7 @@ $("showTools").addEventListener("change", () => {
 $("start").addEventListener("click", async () => {
   $("chat").innerHTML = "";
   $("result").className = "alert d-none";
-  const s = await api("/api/sessions", { task_id: $("task").value });
+  const s = await api("/api/sessions", { task_id: $("task").value, agent: $("agent").value });
   session = s.session_id;
   const sc = s.scenario;
   $("known").textContent = sc.known_info || "—";

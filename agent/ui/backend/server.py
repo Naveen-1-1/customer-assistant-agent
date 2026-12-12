@@ -1,16 +1,20 @@
 """A barebones web page for user testing: a person plays the customer and chats with the
-baseline agent on one τ²-bench task.
+baseline or the proposed agent on one τ²-bench task.
 
     python -m agent.ui.backend.server                      # http://127.0.0.1:8000
     python -m agent.ui.backend.server --port 8001 --model poolside/laguna-xs-2.1
+    python -m agent.ui.backend.server --out test_cases --group claude-automated-testing \
+        --customer-kind claude-customer                    # Claude-played runs
 
 The page itself lives in `agent/ui/frontend/` and is served as static files.
 
-Each session gets a fresh store. The person talks to the agent exactly as the simulated customer
-does: their message goes to `BaselineAgent.reply`, and the agent's reply comes back. When the
-session ends, it writes the same run folder as a simulated run (`trajectory.json`,
-`reward.json`, `config.json`, with mode "human") to
-`var/eval/user-testing-<date>/case-<task>/runs/run-<n>/`.
+Each session gets a fresh store and the agent picked on the page. The person talks to the agent
+exactly as the simulated customer does: their message goes to the agent's `reply`, and the
+agent's reply comes back. When the session ends, it writes the same run folder as a simulated
+run (`trajectory.json`, `reward.json`, `config.json`, with mode "human") to
+`var/eval/user-testing-<date>/case-<task>/runs/<agent>/run-<n>/`. `--out` and `--group` change
+where it goes; `--customer-kind claude-customer` labels the runs as Claude-played (mode
+"claude-played"), not user testing.
 """
 
 import argparse
@@ -27,31 +31,39 @@ from fastapi.staticfiles import StaticFiles
 from langchain_core.rate_limiters import InMemoryRateLimiter
 from pydantic import BaseModel
 
-from agent.baseline.agent import FIRST_MESSAGE, BaselineAgent
+from agent.agents import AGENTS, make_agent
+from agent.baseline.agent import FIRST_MESSAGE
 from agent.baseline.model_client import InfraError
 from agent.evaluation.grader import db_state, load_db, load_tasks
-from agent.evaluation.outputs import next_run_numbers, notes, run_folder, write_run
+from agent.evaluation.outputs import call_event, next_run_numbers, notes, run_folder, write_run
 from agent.evaluation.run_tasks import summary_event
-from agent.settings import get_settings
+from agent.settings import PROJECT_ROOT, get_settings
 from agent.store import InMemoryBackend, RetailStore
 
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 MODEL = "poolside/laguna-xs-2.1"
 
+CUSTOMER_KINDS = ("person", "claude-customer")
+
 app = FastAPI(title="Customer agent: user testing")
 app.state.model = MODEL
+app.state.out = None  # default: var/eval/user-testing-<date>
+app.state.group = None  # default: the agent's name
+app.state.customer_kind = "person"
 settings = get_settings()
 limiter = InMemoryRateLimiter(requests_per_second=35 / 60, check_every_n_seconds=0.1)
 sessions: dict[str, "Session"] = {}
 
 
 class Session:
-    def __init__(self, task: dict, model: str):
+    def __init__(self, task: dict, model: str, agent: str, customer_kind: str):
         self.task = task
+        self.agent_name = agent
         self.id = uuid.uuid4().hex[:8]
-        self.conv_id = f"{task['id']}-baseline-human-{self.id}"
+        human = customer_kind == "person"
+        self.conv_id = f"{task['id']}-{agent}-{'human' if human else 'claude'}-{self.id}"
         self.store = RetailStore(InMemoryBackend(load_db()))
-        self.agent = BaselineAgent(self.store, settings, limiter, model)
+        self.agent = make_agent(agent, self.store, settings, limiter, model)
         self.started = time.monotonic()
         self.events: list[dict] = []
         self.seen_calls = 0
@@ -59,10 +71,11 @@ class Session:
         self.ended = False
         self.meta = {
             "task_id": task["id"],
-            "agent": "baseline",
-            "mode": "human",
+            "agent": agent,
+            "mode": "human" if human else "claude-played",
+            "customer_kind": customer_kind,
             "model": model,
-            "user_model": "human",
+            "user_model": "human" if human else "claude",
             "trial": None,
         }
         self.log("meta", conv_id=self.conv_id, started_at=datetime.now().isoformat(), **self.meta)
@@ -74,14 +87,8 @@ class Session:
     def new_tool_calls(self) -> list[dict]:
         calls = []
         for c in self.agent.tools.calls[self.seen_calls :]:
-            call = {
-                "name": c.name,
-                "arguments": c.arguments,
-                "result": c.result[:2000],
-                "error": c.error,
-                "write": c.write,
-            }
-            self.log("tool", **call)
+            kind, call = call_event(c)
+            self.log(kind, **call)
             calls.append(call)
         self.seen_calls = len(self.agent.tools.calls)
         return calls
@@ -98,11 +105,12 @@ class Session:
                 seconds=time.monotonic() - self.started,
             )
         )
-        out = settings.var_dir / "eval" / f"user-testing-{datetime.now():%Y%m%d}"
+        out = app.state.out or settings.var_dir / "eval" / f"user-testing-{datetime.now():%Y%m%d}"
+        group = app.state.group or self.agent_name
         task_id = self.task["id"]
-        n = next_run_numbers(out, task_id, 1)[0]
+        n = next_run_numbers(out, task_id, 1, group)[0]
         self.events[0]["trial"] = n
-        folder = run_folder(out, task_id, n)
+        folder = run_folder(out, task_id, n, group)
         g = write_run(folder, self.task, self.events, db_state(self.store))
         return {
             "log": str(folder),  # shown as "Run folder" on the page
@@ -114,6 +122,7 @@ class Session:
 
 class Start(BaseModel):
     task_id: str
+    agent: str = "baseline"
 
 
 class Message(BaseModel):
@@ -138,7 +147,9 @@ def start(body: Start) -> dict:
     task = load_tasks().get(body.task_id)
     if task is None:
         raise HTTPException(404, f"no task {body.task_id}")
-    s = Session(task, app.state.model)
+    if body.agent not in AGENTS:
+        raise HTTPException(404, f"no agent {body.agent}")
+    s = Session(task, app.state.model, body.agent, app.state.customer_kind)
     sessions[s.id] = s
     return {
         "session_id": s.id,
@@ -186,8 +197,19 @@ def main() -> None:
     p.add_argument("--model", default=MODEL, help="NIM model id for the agent")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--out", type=Path, help="root of the case folders (default: var/eval/...)")
+    p.add_argument("--group", help="runs subfolder (default: the agent's name)")
+    p.add_argument(
+        "--customer-kind",
+        choices=CUSTOMER_KINDS,
+        default="person",
+        help="who plays the customer: a person (user testing) or Claude (Claude-played runs)",
+    )
     args = p.parse_args()
     app.state.model = args.model
+    app.state.out = (PROJECT_ROOT / args.out) if args.out else None  # absolute stays
+    app.state.group = args.group
+    app.state.customer_kind = args.customer_kind
     uvicorn.run(app, host=args.host, port=args.port)
 
 

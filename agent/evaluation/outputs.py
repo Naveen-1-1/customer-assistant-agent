@@ -1,9 +1,13 @@
 """The output folder each run writes: `trajectory.json`, `reward.json` and `config.json`.
 
 Both modes call `write_run` when a conversation ends: `run_tasks.py` (simulated customer) and
-the user-testing UI (a person). Folders are laid out as `<out>/case-<task>/runs/run-<n>/`.
+the user-testing UI (a person). Folders are laid out as `<out>/case-<task>/runs/<group>/run-<n>/`,
+where the group says which agent and mode made the runs: `baseline` (the baseline with the
+simulated customer), `automated-testing` (the proposed agent with the simulated customer) and
+`claude-automated-testing` (the proposed agent with Claude playing the customer on the page).
 
-- `trajectory.json`: every message, tool call and tool result in order, with timestamps.
+- `trajectory.json`: every message, tool call and tool result in order, with timestamps. A call
+  the proposed agent's harness stopped before it reached the store is a `gated_call` step.
 - `reward.json`: the objective metrics as named numbers. The core names are the same for every
   test case (see `test_cases/metrics.md`); `checks` holds the count for every grader check.
 - `config.json`: the mode, the agent, the model versions and the settings.
@@ -16,8 +20,7 @@ import subprocess
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from agent.baseline.agent import AGENT_INSTRUCTION, BaselineAgent
-from agent.baseline.tools import TOOL_SPECS
+from agent.agents import describe
 from agent.evaluation.grader import CHECKS, grade
 from agent.settings import PROJECT_ROOT, get_settings
 
@@ -34,9 +37,9 @@ TARGET_BREAKDOWNS = {
 }
 
 
-def next_run_numbers(out: Path, task_id: str, count: int) -> list[int]:
-    """The `count` smallest run numbers not yet used in `<out>/case-<task>/runs/`."""
-    runs = out / f"case-{task_id}" / "runs"
+def next_run_numbers(out: Path, task_id: str, count: int, group: str | None = None) -> list[int]:
+    """The `count` smallest run numbers not yet used in `<out>/case-<task>/runs/<group>/`."""
+    runs = run_folder(out, task_id, 0, group).parent
     used = {
         int(m.group(1))
         for p in (runs.iterdir() if runs.exists() else [])
@@ -50,8 +53,28 @@ def next_run_numbers(out: Path, task_id: str, count: int) -> list[int]:
     return numbers
 
 
-def run_folder(out: Path, task_id: str, n: int) -> Path:
-    return out / f"case-{task_id}" / "runs" / f"run-{n}"
+def run_folder(out: Path, task_id: str, n: int, group: str | None = None) -> Path:
+    runs = out / f"case-{task_id}" / "runs"
+    return (runs / group if group else runs) / f"run-{n}"
+
+
+def call_event(call) -> tuple[str, dict]:
+    """The event for one entry of an agent's tool log: a `tool` event for a call that ran, or a
+    `gated` event for a call the proposed agent's harness stopped (it has a `gate`)."""
+    if getattr(call, "gate", None):
+        return "gated", {
+            "name": call.name,
+            "arguments": call.arguments,
+            "gate": call.gate,
+            "result": call.result[:2000],
+        }
+    return "tool", {
+        "name": call.name,
+        "arguments": call.arguments,
+        "result": call.result[:2000],
+        "error": call.error,
+        "write": call.write,
+    }
 
 
 def _sha256(path: Path) -> str:
@@ -96,6 +119,15 @@ def trajectory(events: list[dict]) -> dict:
                     "write": bool(e.get("write")),
                 }
             )
+        elif e["type"] == "gated":
+            gated = {
+                "type": "gated_call",
+                "name": e["name"],
+                "arguments": e["arguments"],
+                "gate": e["gate"],
+                "result": e["result"],
+            }
+            steps.append({**stamp(e["t"]), **gated})
         elif e["type"] == "error":
             steps.append({**stamp(e["t"]), "type": "error", "error": e["error"]})
     return {
@@ -162,8 +194,8 @@ def reward(task: dict, g: dict) -> dict:
 def config(events: list[dict]) -> dict:
     meta = next(e for e in events if e["type"] == "meta")
     settings = get_settings()
-    if meta.get("mode") == "human":
-        user = {"kind": "person", "model": None}
+    if meta.get("mode") in ("human", "claude-played"):
+        user = {"kind": meta.get("customer_kind", "person"), "model": None}
     else:
         user = {
             "kind": "llm-simulated",
@@ -172,6 +204,8 @@ def config(events: list[dict]) -> dict:
             "prompt": "τ²-bench user simulation guidelines + the task's user_scenario "
             "(agent/evaluation/simulated_customer.py)",
         }
+    name = meta.get("agent", "baseline")
+    about = describe(name)
     return {
         "mode": meta.get("mode", "simulated"),
         "task_id": meta["task_id"],
@@ -179,17 +213,14 @@ def config(events: list[dict]) -> dict:
         "conv_id": meta["conv_id"],
         "started_at": meta["started_at"],
         "agent": {
-            "name": meta.get("agent", "baseline"),
-            "description": "τ²-bench reference LLM agent: instruction + retail policy in the "
-            "system prompt, all tools, nothing enforced outside the prompt",
+            "name": name,
+            "description": about["description"],
             "model": meta.get("model"),
             "endpoint": settings.llm_base_url,
             "temperature": 0.0,
             "max_tokens": 1024,
             "reasoning": "off (chat_template_kwargs.enable_thinking = false)",
-            "max_steps_per_turn": BaselineAgent.__dataclass_fields__["max_steps_per_turn"].default,
-            "instruction": AGENT_INSTRUCTION,
-            "tools": [t["function"]["name"] for t in TOOL_SPECS],
+            **{k: v for k, v in about.items() if k != "description"},
         },
         "user": user,
         "environment": {

@@ -34,7 +34,7 @@ cp .env.example .env    # set NVIDIA_API_KEY=... (from https://build.nvidia.com/
 ```
 
 The commands for both modes and the persona are in [protocol.md](protocol.md). Simulated mode
-is `run_tasks --cases 67 --trials 5 --out test_cases ...`, which writes `runs/run-1…5/`. User-testing mode is the page
+is `run_tasks --cases 67 --trials 5 --out test_cases ...`, which writes `runs/baseline/run-1…5/`. User-testing mode is the page
 at http://127.0.0.1:8000 with task 67.
 
 ## Environment
@@ -50,7 +50,7 @@ at http://127.0.0.1:8000 with task 67.
 
 Run by Naveen Shankar on 2026-11-16 with `poolside/laguna-xs-2.1` as both agent and simulated
 customer, with the fixed first message from [protocol.md](protocol.md). Numbers are from each
-`runs/run-<n>/reward.json`; notes are from reading its `trajectory.json`.
+`runs/baseline/run-<n>/reward.json`; notes are from reading its `trajectory.json`.
 
 Two things happened before these five runs:
 - **A first batch of 5, without the fixed first message, showed the breakdown 0 times.** The

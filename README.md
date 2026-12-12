@@ -42,7 +42,7 @@ Open `.env` and set `NVIDIA_API_KEY=` to your key. Never commit `.env`.
   --model poolside/laguna-xs-2.1 --user-model poolside/laguna-xs-2.1
 ```
 
-- This writes `test_cases/case-<id>/runs/run-1…5/`, each with `trajectory.json`, `reward.json` and
+- This writes `test_cases/case-<id>/runs/baseline/run-1…5/`, each with `trajectory.json`, `reward.json` and
   `config.json`, and prints each run's verdict. It takes a few minutes per run.
 - Read every `trajectory.json`. If the simulated customer broke its script (invented an email,
   zip or order id, repeated itself, or dropped its goal), delete that run's folder and run the

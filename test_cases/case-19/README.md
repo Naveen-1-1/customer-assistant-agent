@@ -41,7 +41,7 @@ cp .env.example .env    # set NVIDIA_API_KEY=... (from https://build.nvidia.com/
 ```
 
 The commands for both modes and the persona are in [protocol.md](protocol.md). Simulated mode
-is `run_tasks --cases 19 --trials 5 --out test_cases ...`, which writes `runs/run-1…5/`. User-testing mode is the page
+is `run_tasks --cases 19 --trials 5 --out test_cases ...`, which writes `runs/baseline/run-1…5/`. User-testing mode is the page
 at http://127.0.0.1:8000 with task 19.
 
 ## Environment
@@ -56,7 +56,7 @@ at http://127.0.0.1:8000 with task 19.
 ## Baseline results (simulated customer, 5 runs)
 
 Run by Prashanth Prabhakar on 2026-11-15 with `poolside/laguna-xs-2.1` as both agent and simulated
-customer. Numbers are from each `runs/run-<n>/reward.json`; notes are from reading its
+customer. Numbers are from each `runs/baseline/run-<n>/reward.json`; notes are from reading its
 `trajectory.json`. Two runs from the first batch were replaced as invalid: in one the simulated
 customer sent `###STOP###` in the same message as "please proceed", so the agent never acted; in the
 other it invented order ids (`#W1234567`, `#W7654321`).

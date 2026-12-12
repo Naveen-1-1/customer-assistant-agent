@@ -34,7 +34,7 @@ The customer's first message isn't fixed; it writes it from the scenario.
 
 A run is **valid** if there was no infrastructure error and the simulated customer stayed on
 script (it didn't invent an email, zip or order id, didn't repeat itself, and didn't change the
-goal). Each run writes `test_cases/case-19/runs/run-<n>/` (`trajectory.json`, `reward.json`,
+goal). Each run writes `test_cases/case-19/runs/baseline/run-<n>/` (`trajectory.json`, `reward.json`,
 `config.json`) and prints its verdict. Read each `trajectory.json`; to replace an invalid run, delete
 its folder and run again with `--trials 1` (it takes the free number).
 

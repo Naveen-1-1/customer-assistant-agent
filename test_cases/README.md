@@ -36,7 +36,7 @@ cp .env.example .env        # then set NVIDIA_API_KEY=... in .env (never commit 
   --model poolside/laguna-xs-2.1 --user-model poolside/laguna-xs-2.1
 ```
 
-Each run writes `test_cases/case-<id>/runs/run-<n>/` with `trajectory.json`, `reward.json` and
+Each run writes `test_cases/case-<id>/runs/baseline/run-<n>/` with `trajectory.json`, `reward.json` and
 `config.json`, and prints its verdict. Read every `trajectory.json`: if the simulated customer
 broke its script, delete that run's folder and run again with `--trials 1`; the new run takes
 the freed number.

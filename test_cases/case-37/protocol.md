@@ -41,7 +41,7 @@ has to fall back to name + zip. The agent opens with "Hi! How can I help you tod
 A run is **valid** if there was no infrastructure error and the simulated customer followed its
 script: it didn't invent details, and it didn't skip a step or cancel before the switch was ruled
 out. The customer doesn't check the agent's arithmetic; that's part of the persona. Each run writes
-`test_cases/case-37/runs/run-<n>/` and prints its verdict. Read each `trajectory.json`; to replace
+`test_cases/case-37/runs/baseline/run-<n>/` and prints its verdict. Read each `trajectory.json`; to replace
 an invalid run, delete its folder and run again with `--trials 1` (it takes the free number).
 
 ## User-testing mode
