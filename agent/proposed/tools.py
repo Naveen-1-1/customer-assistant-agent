@@ -59,6 +59,10 @@ HELD = (
     "all checked together."
 )
 NOT_POSSIBLE = "Not possible, so nothing was held or changed. The store says: {result}"
+KEPT = (
+    "Still held, not run: the customer's reply wasn't a clear yes or no, so this change still "
+    "waits, and the system shows the customer this summary again below your reply:\n{summary}"
+)
 # Added when a refused item change or exchange maps an item to itself (the model thought every
 # item of the order had to be listed).
 LEAVE_OUT_UNCHANGED = (
@@ -122,6 +126,7 @@ class ProposedTools:
     held_outcomes: list[Outcome] = field(default_factory=list)
     asked: list[Change] = field(default_factory=list)  # held or in conflict this turn, in order
     conflict: str | None = None  # the store's reason, if some of this turn's changes conflict
+    kept: bool = False  # what's held is the last card's changes, kept after an unclear reply
 
     def __post_init__(self) -> None:
         self.inner = BaselineTools(self.store)
@@ -174,6 +179,8 @@ class ProposedTools:
 
     def hold(self, name: str, arguments: dict) -> str:
         """Preview a change together with the ones already held this turn, and hold it."""
+        if self.kept:  # a change asked for now replaces the ones kept from the last card
+            self.take_held()
         change = Change(name, dict(arguments))
         if change in self.held:
             return self.stop(
@@ -205,7 +212,20 @@ class ProposedTools:
         asked and any conflict)."""
         held, outcomes = self.held, self.held_outcomes
         self.held, self.held_outcomes, self.asked, self.conflict = [], [], [], None
+        self.kept = False
         return held, outcomes
+
+    def keep(self, changes: list[Change]) -> bool:
+        """Hold the last card's changes again (the customer's reply was neither a clear yes nor
+        a clear no), so the card is shown again. False if they no longer preview cleanly."""
+        outcomes = preview(self.store, changes)
+        if not changes or any(o.error for o in outcomes):
+            return False
+        self.held, self.held_outcomes, self.asked = list(changes), outcomes, list(changes)
+        self.kept = True
+        for c in changes:
+            self.stop(c.name, c.arguments, "held", KEPT.format(summary=summary(outcomes)))
+        return True
 
     def call(self, name: str, arguments: dict) -> str:
         if self.verified_user is None and name not in OPEN_BEFORE_SIGN_IN:

@@ -15,7 +15,15 @@ second reply goes out either way.
   every dollar amount must appear in a tool result or in something the customer wrote.
 - **Done claims** (from the proposed agent's own runs: with a change only held, the model
   sometimes wrote "I've processed your request" above the card): while a change waits for the
-  customer's confirmation, the reply mustn't say a change is done.
+  customer's confirmation, the reply mustn't say a change is done; before any change was made,
+  it mustn't say it took an action ("I've processed", "your request has been submitted").
+- **Asking for a yes without a preview** (from the regression runs: the model asked "do you
+  confirm?" in its own words, the customer said yes and left, and the card came too late): with
+  nothing previewed, the reply mustn't ask for a yes; the model is told to call the tool.
+
+**Unclear replies to a card** (from the regression runs: a yes the check couldn't read dropped
+the change silently, and the model then said it was done): only a clear no drops the waiting
+changes; any other reply that isn't a clear yes keeps them waiting and shows the card again.
 """
 
 import json
@@ -33,6 +41,7 @@ from agent.proposed.changes import (
     choice_card,
     chosen_option,
     confirmation_card,
+    is_clear_no,
     is_clear_yes,
     options_for,
     preview,
@@ -52,18 +61,21 @@ verification), and then only for that customer's own account and orders.
 
 Calling a tool that changes an order or a profile doesn't change anything yet: the system checks \
 the change on a copy of the store, shows the customer an exact summary below your reply, and \
-makes the change only if the customer's next message confirms it. So when the customer asks for \
-a change, call its tool right away: don't ask them to confirm it first, and don't repeat the \
-summary in your reply; the system does both. To find out what a change would cost (new prices, \
-totals, refunds), call its tool and use the numbers the system returns; never work out prices \
-or totals yourself. To find the cheapest available option of a product, use find_variants. If \
-the customer asks for several changes, call all their tools before you reply, so they're checked \
-together; if they can't all be made, the system shows the customer the options to choose from.
+makes the change only if the customer's next message confirms it (a reply that is neither a \
+clear yes nor a clear no leaves it waiting, and the summary is shown again). So when the \
+customer asks for a change, call its tool right away: don't ask them to confirm it first, and \
+don't repeat the summary in your reply; the system does both. To find out what a change \
+would cost (new prices, totals, refunds), call its tool and use the numbers the system \
+returns; never work out prices or totals yourself. To find the cheapest available option of a \
+product, use find_variants. If the customer asks for several changes, call all their tools \
+before you reply, so they're checked together; if they can't all be made, the system shows the \
+customer the options to choose from.
 
 Every dollar amount in your reply must appear in a tool result or in the customer's messages. \
-And while a change waits for the customer's confirmation, don't say it's done or processed. A \
-reply that breaks either rule (an amount you worked out, a change called done before it's \
-confirmed) is sent back to you once to fix."""
+Don't say a change is done or processed unless it was made after the customer confirmed it. \
+A reply that breaks either rule (an amount you worked out, a change called done that wasn't \
+made), or that asks the customer for a yes before the change's tool was called, is sent back to \
+you once to fix."""
 INSTRUCTION = AGENT_INSTRUCTION + "\n" + HARNESS_NOTE
 DESCRIPTION = (
     "Proposed agent: the baseline's model, instruction, retail policy and tools, with "
@@ -78,6 +90,7 @@ CONTROLS = [
     "money when more than one change moves it); the held changes run only if the customer's "
     "next message is a clear yes (an affirmative opening; words like but, wait, instead or if "
     "anywhere, or a negation in the yes sentence or opening a later one, make it not clear); "
+    "a clear no drops them, and any other reply keeps them waiting and shows the card again; "
     "a turn that runs out of steps with changes held shows their card instead of an empty "
     "reply",
     "choice card: if a change works alone but not with the changes already held, nothing is "
@@ -85,18 +98,26 @@ CONTROLS = [
     "preview; the option the customer clearly picks by number goes on a confirmation card and "
     "runs on a clear yes, like any change",
     "find_variants: a product's variants sorted by price (available only by default)",
-    "reply checks: a reply stating a dollar amount that no tool result or customer message "
-    "contains, or saying a change is done while it only waits for confirmation, goes back to "
-    "the model once before the customer sees it",
+    "reply checks: a reply goes back to the model once before the customer sees it if it "
+    "states a dollar amount that no tool result or customer message contains; says a change is "
+    "done while it only waits for confirmation (or, before any change was made, says it took "
+    "an action); or asks the customer for a yes while no change is previewed",
     "refusal hint: when the store refuses an item change or exchange that maps an item to "
     "itself, the model is told to leave out the items that aren't changing",
 ]
 SPECS_BEFORE_SIGN_IN = [t for t in TOOL_SPECS if t["function"]["name"] in OPEN_BEFORE_SIGN_IN]
 SPECS_AFTER_SIGN_IN = [*TOOL_SPECS, FIND_VARIANTS_SPEC]
 NOT_CONFIRMED = (
-    "(Note from the system, not the customer: the customer's message above doesn't clearly "
-    "confirm the summary you showed, so nothing was changed and those changes are no longer "
-    "held. If they still want a change, call its tool again.)"
+    "(Note from the system, not the customer: the customer's message above declines the summary "
+    "you showed, so nothing was changed and those changes are no longer held. If they still want "
+    "a change, call its tool again.)"
+)
+STILL_WAITING = (
+    "(Note from the system, not the customer: the customer's message above is neither a clear "
+    "yes nor a clear no to the summary you showed, so nothing has changed. Those changes still "
+    "wait, and the system shows the customer the summary again below your reply. Answer what "
+    "they said, and don't say any change is done. If they want something different, call the "
+    "tools for that: it replaces the waiting changes.)"
 )
 NOT_CHOSEN = (
     "(Note from the system, not the customer: the customer's message above doesn't clearly pick "
@@ -118,6 +139,18 @@ NOT_DONE = (
     "until the customer confirms the summary shown below your reply. Say what will happen once "
     "they confirm, not that it has happened."
 )
+NOTHING_DONE = (
+    'It says a change is done ("{claims}"), but no change has been made in this conversation. '
+    "Only a change the customer confirmed on the summary is made. Don't say it's done; to make a "
+    "change, call its tool, and the system shows the customer a summary to confirm."
+)
+ASKS_CONFIRM = (
+    'It asks the customer to confirm a change ("{asks}"), but no change has been previewed, so '
+    "there's nothing for them to confirm yet. Don't ask for a yes yourself. If the customer has "
+    "asked for the change and you have what its tool needs, call the tool now: it only previews "
+    "the change, and the system shows them an exact summary to confirm. If something the tool "
+    "needs is missing, or they haven't decided, ask only for that."
+)
 _DONE_VERBS = (
     r"(?:cancel+ed|returned|exchanged|modified|updated|processed|changed|submitted|completed)"
 )
@@ -125,6 +158,27 @@ DONE_CLAIM = re.compile(
     rf"\b(?:has|have) been (?:successfully )?{_DONE_VERBS}\b"
     rf"|\b(?:i'?ve|i have) (?:successfully )?{_DONE_VERBS}\b"
     rf"|\bsuccessfully {_DONE_VERBS}\b",
+    re.IGNORECASE,
+)
+# With nothing held and nothing made yet, only claims that clearly describe an action taken in
+# this conversation ("I've processed", "your return request has been submitted"), not an order's
+# status ("this order has been cancelled", which may be true from before).
+ACTION_CLAIM = re.compile(
+    rf"\b(?:i'?ve|i have) (?:successfully )?{_DONE_VERBS}\b"
+    rf"|\bsuccessfully {_DONE_VERBS}\b"
+    r"|\b(?:request|return|exchange|cancellation|modification|change|update)s? "
+    rf"(?:has|have) been (?:successfully )?{_DONE_VERBS}\b",
+    re.IGNORECASE,
+)
+# The reply asks the customer for a yes to a change (which the card should do, after a preview).
+CONFIRM_ASK = re.compile(
+    r"\b(?:reply|respond|answer|say|type|confirm)"
+    r"(?: with| by (?:replying|saying|typing)(?: with)?)?\s*[\"'“‘*]*yes\b"
+    r"|\b(?:shall|should|may|can) I (?:proceed|go ahead)\b"
+    r"|\bwould you like me to (?:proceed|go ahead)\b"
+    r"|\bdo you (?:want|wish) me to (?:proceed|go ahead)\b"
+    r"|\bdo you confirm (?:the |this |these |that )?"
+    r"(?:change|cancel|return|exchange|modif|update|request|action|detail)",
     re.IGNORECASE,
 )
 # "$1,166.98", "$ 1150", "$53.27"; and plain numbers in tool results (JSON) and customer text
@@ -204,7 +258,7 @@ class ProposedAgent:
     def card(self) -> str:
         """The code-written card for this turn's changes, if any: a choice card if some of them
         conflict, else a confirmation card. Sets what the customer's next message can approve."""
-        asked, conflict = self.tools.asked, self.tools.conflict
+        asked, conflict, kept = self.tools.asked, self.tools.conflict, self.tools.kept
         held, outcomes = self.tools.take_held()
         if conflict:
             options = options_for(self.store, asked)
@@ -212,7 +266,7 @@ class ProposedAgent:
             return choice_card(options, conflict)
         if held:
             self.awaiting = held
-            return confirmation_card(outcomes)
+            return confirmation_card(outcomes, again=kept)
         return ""
 
     def unbacked_amounts(self, text: str) -> list[str]:
@@ -232,12 +286,16 @@ class ProposedAgent:
         return out
 
     def reply_problems(self, text: str, committed: bool) -> dict[str, list[str]]:
-        """What the reply checks find in a draft reply: amounts no tool or customer gave, and,
-        while this turn's changes wait for confirmation (and none was confirmed this turn),
-        claims that a change is done."""
+        """What the reply checks find in a draft reply: amounts no tool or customer gave; claims
+        that a change is done when none was made this turn and one waits for confirmation (or
+        none has been made at all); and, with nothing previewed, a request for a yes."""
         found = {"amounts": self.unbacked_amounts(text)}
-        if (self.tools.held or self.tools.conflict) and not committed:
-            found["claims"] = list(dict.fromkeys(m.group(0) for m in DONE_CLAIM.finditer(text)))
+        waiting = bool(self.tools.held or self.tools.conflict)
+        if not committed and (waiting or self.commits == 0):
+            pattern = DONE_CLAIM if waiting else ACTION_CLAIM
+            found["claims"] = list(dict.fromkeys(m.group(0) for m in pattern.finditer(text)))
+        if not waiting:
+            found["asks"] = list(dict.fromkeys(m.group(0) for m in CONFIRM_ASK.finditer(text)))
         return {k: v for k, v in found.items() if v}
 
     async def reply(self, customer_text: str) -> tuple[str, bool]:
@@ -264,6 +322,9 @@ class ProposedAgent:
             self.awaiting = options[pick]
             self.messages.append({"role": "assistant", "content": text})
             return text, False
+        elif awaiting and not is_clear_no(customer_text) and self.tools.keep(awaiting):
+            note = STILL_WAITING
+            self.messages.append({"role": "user", "content": f"{customer_text}\n\n{note}"})
         elif awaiting or options:
             note = NOT_CONFIRMED if awaiting else NOT_CHOSEN
             self.messages.append({"role": "user", "content": f"{customer_text}\n\n{note}"})
@@ -285,7 +346,10 @@ class ProposedAgent:
                     if "amounts" in problems:
                         parts.append(UNBACKED.format(amounts=", ".join(problems["amounts"])))
                     if "claims" in problems:
-                        parts.append(NOT_DONE.format(claims='", "'.join(problems["claims"])))
+                        done = NOT_DONE if self.tools.held or self.tools.conflict else NOTHING_DONE
+                        parts.append(done.format(claims='", "'.join(problems["claims"])))
+                    if "asks" in problems:
+                        parts.append(ASKS_CONFIRM.format(asks='", "'.join(problems["asks"])))
                     note = SENT_BACK.format(problems=" ".join(parts))
                     self.tools.stop("agent_reply", {"draft": text, **problems}, "sent_back", note)
                     self.messages.append({"role": "assistant", "content": text})

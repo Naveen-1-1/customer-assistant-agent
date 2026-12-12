@@ -65,6 +65,17 @@ def is_clear_yes(text: str) -> bool:
     return bool(YES.match(text)) and not hedged(text)
 
 
+# A clear no: the reply opens by declining. Anything that is neither a clear yes nor a clear no
+# (a question, small talk, a yes the check can't read) leaves the changes waiting.
+NO = re.compile(
+    r"^\W*(?:no|nope|nah|don'?t|do not|never ?mind|cancel (?:that|it)|not now)\b", re.IGNORECASE
+)
+
+
+def is_clear_no(text: str) -> bool:
+    return bool(NO.match(text))
+
+
 # A clear pick on the choice card: just the number ("2", "2 please"), or one "option N".
 JUST_NUMBER = re.compile(r"^\W*(?:option\s*)?([1-9])\W*(?:please|thanks|thank you)?\W*$", re.I)
 OPTION_N = re.compile(r"\boption\s*#?\s*([1-9])\b", re.IGNORECASE)
@@ -328,8 +339,11 @@ def summary(outcomes: list[Outcome]) -> str:
     return "\n".join(out)
 
 
-def confirmation_card(outcomes: list[Outcome]) -> str:
+def confirmation_card(outcomes: list[Outcome], again: bool = False) -> str:
+    """The card; `again` when it repeats a card the customer hasn't clearly answered."""
     head = "Please confirm this change" if len(outcomes) == 1 else "Please confirm these changes"
+    if again:
+        head = "Still waiting for a clear yes: " + head[0].lower() + head[1:]
     return (
         f"--- {head} (nothing changes until you reply yes) ---\n{summary(outcomes)}\n"
         'Reply "yes" to confirm, or tell me what you\'d like to change.'
