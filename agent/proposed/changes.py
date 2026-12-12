@@ -42,14 +42,27 @@ YES = re.compile(
     r"please (?:do|proceed|go ahead)|absolutely|definitely|sounds good)\b",
     re.IGNORECASE,
 )
+# Words that change or condition the request: they count anywhere in the message.
 HEDGE = re.compile(
-    r"\b(?:but|wait|instead|except|not|don'?t|do not|hold on|actually|rather|unless|if)\b",
+    r"\b(?:but|wait|instead|except|hold on|actually|rather|unless|if|as long as)\b",
     re.IGNORECASE,
 )
+# A negation counts in the sentence with the yes ("yes, don't...") or when it opens a later
+# sentence ("Don't change the color."), not inside small talk ("I don't get out much").
+NEGATION = re.compile(r"\b(?:not|don'?t|do not)\b", re.IGNORECASE)
+OPENS_WITH_NEGATION = re.compile(r"^\W*(?:not|don'?t|do not)\b", re.IGNORECASE)
+SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+|\n+")
+
+
+def hedged(text: str) -> bool:
+    if HEDGE.search(text):
+        return True
+    first, *rest = SENTENCE_BREAK.split(text.strip())
+    return bool(NEGATION.search(first)) or any(OPENS_WITH_NEGATION.match(s) for s in rest)
 
 
 def is_clear_yes(text: str) -> bool:
-    return bool(YES.match(text)) and not HEDGE.search(text)
+    return bool(YES.match(text)) and not hedged(text)
 
 
 # A clear pick on the choice card: just the number ("2", "2 please"), or one "option N".
@@ -59,7 +72,7 @@ OPTION_N = re.compile(r"\boption\s*#?\s*([1-9])\b", re.IGNORECASE)
 
 def chosen_option(text: str, count: int) -> int | None:
     """The 0-based option the customer clearly picked, or None."""
-    if HEDGE.search(text):
+    if hedged(text):
         return None
     m = JUST_NUMBER.match(text)
     picks = [m.group(1)] if m else OPTION_N.findall(text)
@@ -256,6 +269,52 @@ def _lines(o: Outcome) -> list[str]:
     return [f"{name} on {oid}."]
 
 
+def _money_moves(o: Outcome) -> list[tuple[float, str]]:
+    """The money a previewed change moves, as (amount, payment method): positive comes back to
+    the customer, negative is charged. A switch of payment method moves nothing net."""
+    a, before, after, store = o.change.arguments, o.before, o.after, o.store
+    if not isinstance(before, Order) or not isinstance(after, Order):
+        return []
+    uid = after.user_id
+    if o.change.name == "cancel_pending_order":
+        new = after.payment_history[len(before.payment_history) :]
+        return [(r.amount, method(store, uid, r.payment_method_id)) for r in new]
+    if o.change.name == "modify_pending_order_items":
+        pay = after.payment_history[-1]
+        sign = 1 if pay.transaction_type == "refund" else -1
+        return [(sign * pay.amount, method(store, uid, pay.payment_method_id))]
+    if o.change.name == "exchange_delivered_order_items":
+        diff = after.exchange_price_difference or 0.0
+        return [(-diff, method(store, uid, after.exchange_payment_method_id or ""))] if diff else []
+    if o.change.name == "return_delivered_order_items":
+        ids = a.get("item_ids", [])
+        amount = sum(i.price for i in before.items if i.item_id in ids)
+        return [(amount, method(store, uid, after.return_payment_method_id or ""))]
+    return []
+
+
+def _total_line(outcomes: list[Outcome]) -> str | None:
+    """One line adding up the money when more than one change moves it."""
+    moving = [m for m in (_money_moves(o) for o in outcomes) if m]
+    if len(moving) < 2:
+        return None
+    back: dict[str, float] = {}
+    charged: dict[str, float] = {}
+    for amount, label in (m for moves in moving for m in moves):
+        side = back if amount > 0 else charged
+        side[label] = side.get(label, 0.0) + abs(amount)
+
+    def part(side: dict[str, float], verb: str) -> str:
+        total = money(round(sum(side.values()), 2))
+        if len(side) == 1:
+            return f"{total} {verb} your {next(iter(side))}"
+        each = ", ".join(f"{money(round(v, 2))} to your {k}" for k, v in side.items())
+        return f"{total} {verb} you ({each})"
+
+    parts = [part(back, "back to") if back else "", part(charged, "charged to") if charged else ""]
+    return "In all: " + " and ".join(p for p in parts if p) + "."
+
+
 def summary(outcomes: list[Outcome]) -> str:
     """What each previewed change will do, exactly, in the customer's terms."""
     out = []
@@ -263,6 +322,9 @@ def summary(outcomes: list[Outcome]) -> str:
         out += _lines(o)
         if o.change.name in ONCE_PER_ORDER:
             out.append(ONCE_PER_ORDER[o.change.name])
+    total = _total_line(outcomes)
+    if total:
+        out.append(total)
     return "\n".join(out)
 
 

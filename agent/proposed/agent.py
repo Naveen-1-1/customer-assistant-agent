@@ -74,9 +74,12 @@ CONTROLS = [
     "tools and transfer_to_human_agents are offered and run",
     "ownership gate: after sign-in, calls on another user's account or orders don't run",
     "two-phase writes: a change is previewed on a copy of the store and held; a code-written "
-    "confirmation card is appended to the agent's reply; the held changes run only if the "
-    "customer's next message is a clear yes; a turn that runs out of steps with changes held "
-    "shows their card instead of an empty reply",
+    "confirmation card is appended to the agent's reply (with an 'In all' line adding up the "
+    "money when more than one change moves it); the held changes run only if the customer's "
+    "next message is a clear yes (an affirmative opening; words like but, wait, instead or if "
+    "anywhere, or a negation in the yes sentence or opening a later one, make it not clear); "
+    "a turn that runs out of steps with changes held shows their card instead of an empty "
+    "reply",
     "choice card: if a change works alone but not with the changes already held, nothing is "
     "held; a code-written card lists each set of the turn's changes that can all run, with its "
     "preview; the option the customer clearly picks by number goes on a confirmation card and "
