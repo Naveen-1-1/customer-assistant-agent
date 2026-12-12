@@ -14,7 +14,8 @@ Gates:
 - **held** (two-phase writes, `changes.py`): a call that changes an order or a profile doesn't
   run. It is previewed on a copy of the store and held; the agent shows the customer a
   confirmation card, and the held changes run only after the customer's clear yes. A change the
-  preview shows the store would refuse is stopped as **preview** and isn't held.
+  preview shows the store would refuse is stopped as **preview** and isn't held (with a hint to
+  leave out unchanged items, if the refused change maps an item to itself).
 - **conflict** (choice card, `changes.py`): a change the store would accept on its own, but not
   together with the changes already held this turn, is stopped as **conflict**. The customer is
   shown each set of this turn's changes that can all run, and picks one.
@@ -58,6 +59,12 @@ HELD = (
     "all checked together."
 )
 NOT_POSSIBLE = "Not possible, so nothing was held or changed. The store says: {result}"
+# Added when a refused item change or exchange maps an item to itself (the model thought every
+# item of the order had to be listed).
+LEAVE_OUT_UNCHANGED = (
+    " Leave out the items that aren't changing: list only the items that change, each old item "
+    "id in item_ids with its new item id at the same position in new_item_ids."
+)
 CONFLICT = (
     "Not held: this change works on its own, but not together with the change(s) already held "
     'this turn (the store says: "{reason}"). Nothing has changed. Below your reply, the system '
@@ -183,7 +190,12 @@ class ProposedTools:
                 options = options_summary(options_for(self.store, self.asked))
                 result = CONFLICT.format(reason=reason, options=options)
                 return self.stop(name, arguments, "conflict", result)
-            return self.stop(name, arguments, "preview", NOT_POSSIBLE.format(result=reason))
+            result = NOT_POSSIBLE.format(result=reason)
+            old_ids = arguments.get("item_ids") or []
+            new_ids = arguments.get("new_item_ids") or []
+            if any(old == new for old, new in zip(old_ids, new_ids, strict=False)):
+                result += LEAVE_OUT_UNCHANGED
+            return self.stop(name, arguments, "preview", result)
         self.held, self.held_outcomes = [*self.held, change], outcomes
         self.asked.append(change)
         return self.stop(name, arguments, "held", HELD.format(summary=summary(outcomes)))

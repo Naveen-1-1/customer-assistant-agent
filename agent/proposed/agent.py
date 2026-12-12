@@ -7,12 +7,15 @@ which calls reach the store, which amounts reach the customer, and what the cust
 before a change. Each control follows from a breakdown in the baseline's runs; see `tools.py`
 and `changes.py`.
 
-**Amount check** (from case 37: the baseline, and the proposed agent before this check, added
-up prices in the model and told the customer wrong totals, which drove an irreversible change):
-before a reply reaches the customer, every dollar amount in it must appear in a tool result or
-in something the customer wrote. A reply with any other amount goes back to the model once, as
-a `gated` call, with a note to get the number from a tool (a change's tool previews it and
-returns the exact amounts) or leave it out. The second reply goes out either way.
+**Reply checks**: before a reply reaches the customer, code checks it, and a reply that fails
+goes back to the model once, as a `gated` call (`sent_back`) with a note on what to fix. The
+second reply goes out either way.
+- **Amounts** (from case 37: the baseline, and the proposed agent before this check, added up
+  prices in the model and told the customer wrong totals, which drove an irreversible change):
+  every dollar amount must appear in a tool result or in something the customer wrote.
+- **Done claims** (from the proposed agent's own runs: with a change only held, the model
+  sometimes wrote "I've processed your request" above the card): while a change waits for the
+  customer's confirmation, the reply mustn't say a change is done.
 """
 
 import json
@@ -57,9 +60,10 @@ or totals yourself. To find the cheapest available option of a product, use find
 the customer asks for several changes, call all their tools before you reply, so they're checked \
 together; if they can't all be made, the system shows the customer the options to choose from.
 
-Every dollar amount in your reply must appear in a tool result or in the customer's messages. A \
-reply with any other amount (a total, sum or difference you worked out) is sent back to you \
-once to fix."""
+Every dollar amount in your reply must appear in a tool result or in the customer's messages. \
+And while a change waits for the customer's confirmation, don't say it's done or processed. A \
+reply that breaks either rule (an amount you worked out, a change called done before it's \
+confirmed) is sent back to you once to fix."""
 INSTRUCTION = AGENT_INSTRUCTION + "\n" + HARNESS_NOTE
 DESCRIPTION = (
     "Proposed agent: the baseline's model, instruction, retail policy and tools, with "
@@ -78,8 +82,11 @@ CONTROLS = [
     "preview; the option the customer clearly picks by number goes on a confirmation card and "
     "runs on a clear yes, like any change",
     "find_variants: a product's variants sorted by price (available only by default)",
-    "amount check: a reply stating a dollar amount that no tool result or customer message "
-    "contains goes back to the model once before the customer sees it",
+    "reply checks: a reply stating a dollar amount that no tool result or customer message "
+    "contains, or saying a change is done while it only waits for confirmation, goes back to "
+    "the model once before the customer sees it",
+    "refusal hint: when the store refuses an item change or exchange that maps an item to "
+    "itself, the model is told to leave out the items that aren't changing",
 ]
 SPECS_BEFORE_SIGN_IN = [t for t in TOOL_SPECS if t["function"]["name"] in OPEN_BEFORE_SIGN_IN]
 SPECS_AFTER_SIGN_IN = [*TOOL_SPECS, FIND_VARIANTS_SPEC]
@@ -93,12 +100,29 @@ NOT_CHOSEN = (
     "one of the options shown, so nothing was changed and nothing is held. If they choose one, "
     "call its tool(s) again; the system will show them the summary to confirm.)"
 )
+SENT_BACK = (
+    "(Note from the system, not the customer: your reply above was not sent. {problems} Then "
+    "write your reply to the customer again.)"
+)
 UNBACKED = (
-    "(Note from the system, not the customer: your reply above was not sent. It states amounts "
-    "that no tool result or customer message in this conversation contains: {amounts}. Don't "
-    "work out prices, totals or differences yourself. To get what a change would cost, call its "
-    "tool: it only previews the change and returns the exact amounts. Otherwise leave those "
-    "amounts out. Then write your reply to the customer again.)"
+    "It states amounts that no tool result or customer message in this conversation contains: "
+    "{amounts}. Don't work out prices, totals or differences yourself. To get what a change "
+    "would cost, call its tool: it only previews the change and returns the exact amounts. "
+    "Otherwise leave those amounts out."
+)
+NOT_DONE = (
+    'It says a change is done ("{claims}"), but nothing has changed yet: the change is only held '
+    "until the customer confirms the summary shown below your reply. Say what will happen once "
+    "they confirm, not that it has happened."
+)
+_DONE_VERBS = (
+    r"(?:cancel+ed|returned|exchanged|modified|updated|processed|changed|submitted|completed)"
+)
+DONE_CLAIM = re.compile(
+    rf"\b(?:has|have) been (?:successfully )?{_DONE_VERBS}\b"
+    rf"|\b(?:i'?ve|i have) (?:successfully )?{_DONE_VERBS}\b"
+    rf"|\bsuccessfully {_DONE_VERBS}\b",
+    re.IGNORECASE,
 )
 # "$1,166.98", "$ 1150", "$53.27"; and plain numbers in tool results (JSON) and customer text
 MONEY = re.compile(r"\$\s?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)")
@@ -204,15 +228,23 @@ class ProposedAgent:
                 out.append(f"${amount}")
         return out
 
+    def reply_problems(self, text: str, committed: bool) -> dict[str, list[str]]:
+        """What the reply checks find in a draft reply: amounts no tool or customer gave, and,
+        while this turn's changes wait for confirmation (and none was confirmed this turn),
+        claims that a change is done."""
+        found = {"amounts": self.unbacked_amounts(text)}
+        if (self.tools.held or self.tools.conflict) and not committed:
+            found["claims"] = list(dict.fromkeys(m.group(0) for m in DONE_CLAIM.finditer(text)))
+        return {k: v for k, v in found.items() if v}
+
     async def reply(self, customer_text: str) -> tuple[str, bool]:
         """Handle one customer message. If it confirms the card the customer was shown, the
         held changes run first; then the model's loop (the baseline's) runs, and any change
         it calls is held and shown on a new card at the end of its reply (a choice card if they
         can't all be made; a clear pick by number shows that option's confirmation card). A
-        reply stating amounts no tool or customer gave goes back to the model once (the amount
-        check)."""
+        reply that fails the reply checks goes back to the model once."""
         self.customer_texts.append(customer_text)
-        sent_back = False
+        sent_back = committed = False
         awaiting, self.awaiting = self.awaiting, []
         options, self.awaiting_options = self.awaiting_options, []
         pick = chosen_option(customer_text, len(options)) if options else None
@@ -220,6 +252,7 @@ class ProposedAgent:
         if awaiting and is_clear_yes(customer_text):
             self.messages.append({"role": "user", "content": customer_text})
             self.commit(awaiting)
+            committed = True
         elif chosen and not any(o.error for o in chosen):
             # A pick isn't a yes: the chosen option goes on a confirmation card, like any change.
             assert pick is not None
@@ -242,13 +275,16 @@ class ProposedAgent:
             calls = msg.tool_calls or []
             if not calls:
                 text = (msg.content or "").strip()
-                unbacked = [] if sent_back else self.unbacked_amounts(text)
-                if unbacked:
+                problems = {} if sent_back else self.reply_problems(text, committed)
+                if problems:
                     sent_back = True
-                    note = UNBACKED.format(amounts=", ".join(unbacked))
-                    self.tools.stop(
-                        "agent_reply", {"draft": text, "amounts": unbacked}, "amounts", note
-                    )
+                    parts = []
+                    if "amounts" in problems:
+                        parts.append(UNBACKED.format(amounts=", ".join(problems["amounts"])))
+                    if "claims" in problems:
+                        parts.append(NOT_DONE.format(claims='", "'.join(problems["claims"])))
+                    note = SENT_BACK.format(problems=" ".join(parts))
+                    self.tools.stop("agent_reply", {"draft": text, **problems}, "sent_back", note)
                     self.messages.append({"role": "assistant", "content": text})
                     self.messages.append({"role": "user", "content": note})
                     continue
