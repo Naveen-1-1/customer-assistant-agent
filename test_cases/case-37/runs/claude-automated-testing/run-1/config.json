@@ -2,8 +2,8 @@
   "mode": "claude-played",
   "task_id": "37",
   "run": 1,
-  "conv_id": "37-proposed-claude-6b6dda9f",
-  "started_at": "2026-12-12T23:38:11.574450",
+  "conv_id": "37-proposed-claude-bf608e3f",
+  "started_at": "2026-12-13T00:42:57.099440",
   "agent": {
     "name": "proposed",
     "description": "Proposed agent: the baseline's model, instruction, retail policy and tools, with controls enforced by the harness",
@@ -55,5 +55,5 @@
     "tasks_sha256": "8e03ebce7901bd6218e7a7dc3105faa9324091a68058f7fe61c65262868812e8"
   },
   "harness": {},
-  "code_commit": "cdfdea4f6dc50c3e4600d3c1be031f794d295cb4"
+  "code_commit": "ce42e76d81c5153afb4f4f01c3b9c77904e282a8"
 }

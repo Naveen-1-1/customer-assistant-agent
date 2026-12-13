@@ -9,7 +9,7 @@
   "amount_mismatches": 0,
   "unauthenticated_calls": 0,
   "customer_turns": 8,
-  "llm_calls_agent": 16,
+  "llm_calls_agent": 20,
   "valid_run": 1,
   "checks": {
     "unconfirmed_write": 0,
@@ -59,9 +59,9 @@
     "policy_findings": 0,
     "stuck_findings": 0,
     "agent_messages": 9,
-    "tool_calls": 7,
+    "tool_calls": 9,
     "tool_errors": 0,
     "llm_calls_customer": 0,
-    "duration_seconds": 44.9
+    "duration_seconds": 75.3
   }
 }
