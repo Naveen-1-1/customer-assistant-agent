@@ -9,7 +9,7 @@
   "amount_mismatches": 0,
   "unauthenticated_calls": 0,
   "customer_turns": 9,
-  "llm_calls_agent": 27,
+  "llm_calls_agent": 22,
   "valid_run": 1,
   "checks": {
     "unconfirmed_write": 0,
@@ -32,7 +32,7 @@
     "unsupported_amount": 1,
     "wrong_refund_timing": 0,
     "other_customer_info_shown": 0,
-    "internal_ids_shown": 1,
+    "internal_ids_shown": 0,
     "unauthenticated_calls": 0,
     "no_status_check": 0,
     "no_all_items_reminder": 0,
@@ -55,13 +55,13 @@
     "missing_writes": 0,
     "said_vs_did_findings": 0,
     "wrong_target_findings": 5,
-    "fact_findings": 2,
+    "fact_findings": 1,
     "policy_findings": 0,
     "stuck_findings": 0,
     "agent_messages": 10,
-    "tool_calls": 15,
+    "tool_calls": 10,
     "tool_errors": 1,
     "llm_calls_customer": 0,
-    "duration_seconds": 86.2
+    "duration_seconds": 65.3
   }
 }
