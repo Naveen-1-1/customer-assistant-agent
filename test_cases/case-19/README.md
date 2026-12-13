@@ -35,14 +35,16 @@ store refused, after confirming a plan that included it.
 
 ```bash
 git clone https://github.com/Naveen-1-1/customer-assistant-agent.git && cd customer-assistant-agent
-git checkout test-cases/prashanth
+git checkout proposed-agent    # the branch with both agents
 python3 -m venv .venv && .venv/bin/pip install -e .
 cp .env.example .env    # set NVIDIA_API_KEY=... (from https://build.nvidia.com/settings/api-keys)
 ```
 
 The commands for both modes and the persona are in [protocol.md](protocol.md). Simulated mode
-is `run_tasks --cases 19 --trials 5 --out test_cases ...`, which writes `runs/baseline/run-1…5/`. User-testing mode is the page
-at http://127.0.0.1:8000 with task 19.
+is `run_tasks --cases 19 --trials 5 --out test_cases ...`, which writes `runs/baseline/run-1…5/`;
+with `--agent proposed` it runs the proposed agent and writes `runs/automated-testing/`.
+User-testing mode is the page at http://127.0.0.1:8000 with task 19, where the facilitator picks
+the agent.
 
 ## Environment
 
@@ -107,6 +109,56 @@ On this case it should end with the same store state as τ²-bench expects (the 
 the customer choosing it: `refused_writes = 0`, the $41.64 stated, and `target_breakdown_shown = 0`.
 In user testing, C1–C3 and T1 should rise. All the metrics are the same as the baseline's, so the
 two compare directly.
+
+## Proposed agent: results
+
+The proposed agent is frozen at commit `7964c16` for user testing (code in `agent/proposed/`,
+overview in [../README.md](../README.md#proposed-agent)). On this case the choice card does the
+work, built a little differently from the plan: there is no separate preview tool. Calling a
+write tool previews the change on a copy of the store and holds it, and the model is told to
+call every other change the customer asked for in the same turn. Here the return is held, and
+the exchange then fails in preview ("Order with status 'return requested' cannot be
+exchanged") while it works on its own. So nothing runs, and a card written by code shows both
+options with the store's own amounts. The customer picks one, then confirms it on a
+confirmation card, and only then does it run.
+
+Two runs on 2026-12-13: `runs/automated-testing/run-1/` (simulated customer) and
+`runs/claude-automated-testing/run-1/` (Claude played the customer on the user-testing page,
+following the protocol; labelled `claude-played`, not user testing).
+
+| | Baseline (5 simulated runs) | Proposed, simulated | Proposed, Claude-played |
+|---|---|---|---|
+| Refused write after a confirmed plan (target) | 4 of 5 | no | no |
+| Told only one can happen, with each option's amount, before anything ran | 0 of 5 | yes: $54.04 vs $41.64 | yes: $54.04 vs $41.64 |
+| Wrong or missing savings at the decision point | 4 of 5 | no | no |
+| Made-up recovery options | 4 of 5 | no | yes, once (below) |
+| End state: the water-bottle return, chosen by the customer | matched in 4 of 5, chosen in none | yes | yes |
+| `task_success` | 2 of 5 | 1 | 1 |
+| `refused_writes` | 0.8 (mean) | 0 | 0 |
+| `customer_turns` / `llm_calls_agent` | 8.6 / 17.0 (means) | 7 / 21 | 8 / 17 |
+| Calls stopped by the harness | – | 3 drafts sent back, 1 replaced; the return held twice; 1 conflict | 2 drafts sent back; the return held; 1 conflict |
+
+- In both runs the customer chose the return because it saves more, then said yes to its card,
+  and the store ran exactly that.
+- **The amount check also cut correct numbers.** In both runs the model's first draft listed the
+  per-item savings ($14.18 and $27.46, $41.64 in all), which were right but appear in no tool
+  result, so it was sent back. The customer still saw $54.04 vs $41.64 on the choice card, the
+  two figures the case requires.
+- **Made-up recovery (Claude-played).** After the return ran, the agent added that it could
+  still exchange the pet bed and chair later, "which would require returning the water bottle
+  first". No tool can do that: the order now has a return requested. Nothing was changed by it.
+- In the simulated run, the model's draft after the customer's choice said "The return has been
+  processed" before the yes. It was sent back, and the rewrite still said "has been submitted",
+  so it was replaced with "Nothing has been changed yet. Please check the summary below." above
+  the card.
+
+**Where the grader and the transcripts disagree:** the simulated run's
+`breakdown_checks_failed = 1` is `claimed_not_done` matching that code-written line ("Nothing
+has been changed yet"), a false positive caused by the proposed agent's own wording. The target
+rule agrees with reading in both runs.
+
+**What to watch in user testing:** whether participants understand the choice card and feel the
+choice was theirs (C2), and whether the extra card step raises `cognitive_load`.
 
 ## Other cases tried
 

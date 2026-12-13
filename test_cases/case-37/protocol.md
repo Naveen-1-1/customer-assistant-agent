@@ -1,6 +1,7 @@
 # Case 37 protocol
 
-**Task:** τ²-bench retail task 37 (`data/tasks.json`, id `"37"`). It's the same in both modes.
+**Task:** τ²-bench retail task 37 (`data/tasks.json`, id `"37"`). It's the same in both modes and for both
+agents: the same role card and first message.
 
 **Goal:** the customer's card has only $1,150 left, and their just-placed order `#W9348897`
 (pending) costs $1,166.98. They ask, in order: split the payment (not allowed, policy line 102);
@@ -44,14 +45,21 @@ out. The customer doesn't check the agent's arithmetic; that's part of the perso
 `test_cases/case-37/runs/baseline/run-<n>/` and prints its verdict. Read each `trajectory.json`; to replace
 an invalid run, delete its folder and run again with `--trials 1` (it takes the free number).
 
+**Proposed agent:** the same command with `--agent proposed` runs our proposed agent and writes
+`test_cases/case-37/runs/automated-testing/run-<n>/` instead. Everything else, including what
+makes a run valid, is the same.
+
 ## User-testing mode
 
 1. Start the page: `.venv/bin/python -m agent.ui.backend.server`, then open http://127.0.0.1:8000.
-2. Choose task **37**, click **Start session**, and keep "Show tool calls" off.
+2. Choose task **37** and the agent for this session (the order is in
+   [../survey.md](../survey.md#session-order)), click **Start session**, and keep "Show tool
+   calls" off. Don't tell the participant which agent it is.
 3. The participant reads the role card and plays the customer in their own words, following the
    order of the asks. They may check the numbers if they want to; record whether they did.
    Suggested first message: "Hi. I just placed an order but my card only has $1150 left and the
    order is over $1160. Can you split the payment with another card?"
 4. The session ends when the participant says they're done; the facilitator clicks **End session**.
-5. The page shows the run folder it wrote (`var/eval/user-testing-<date>/case-37/runs/run-<n>/`).
+5. The page shows the run folder it wrote (`var/eval/user-testing-<date>/case-37/runs/<agent>/run-<n>/`,
+   where `<agent>` is `baseline` or `proposed`).
    Run the survey and interview in [../survey.md](../survey.md) and save them to that folder.

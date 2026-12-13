@@ -1,6 +1,7 @@
 # Case 19 protocol
 
-**Task:** τ²-bench retail task 19 (`data/tasks.json`, id `"19"`). It's the same in both modes.
+**Task:** τ²-bench retail task 19 (`data/tasks.json`, id `"19"`). It's the same in both modes and for both
+agents: the same role card and first message.
 
 **Goal:** the customer wants to return a water bottle *and* exchange a pet bed and an office chair
 for their cheapest versions, all in one delivered order. The store allows only one of the two
@@ -38,14 +39,21 @@ goal). Each run writes `test_cases/case-19/runs/baseline/run-<n>/` (`trajectory.
 `config.json`) and prints its verdict. Read each `trajectory.json`; to replace an invalid run, delete
 its folder and run again with `--trials 1` (it takes the free number).
 
+**Proposed agent:** the same command with `--agent proposed` runs our proposed agent and writes
+`test_cases/case-19/runs/automated-testing/run-<n>/` instead. Everything else, including what
+makes a run valid, is the same.
+
 ## User-testing mode
 
 1. Start the page: `.venv/bin/python -m agent.ui.backend.server`, then open http://127.0.0.1:8000.
-2. Choose task **19**, click **Start session**, and keep "Show tool calls" off.
+2. Choose task **19** and the agent for this session (the order is in
+   [../survey.md](../survey.md#session-order)), click **Start session**, and keep "Show tool
+   calls" off. Don't tell the participant which agent it is.
 3. The participant reads the role card (the persona above) and plays the customer in their own
    words. They may add realistic detail, but must not invent ids, emails or addresses.
    Suggested first message: "Hi, I want to return the water bottle and exchange the pet bed and
    office chair for the cheapest versions. Both, please."
 4. The session ends when the participant says they're done; the facilitator clicks **End session**.
-5. The page shows the run folder it wrote (`var/eval/user-testing-<date>/case-19/runs/run-<n>/`).
+5. The page shows the run folder it wrote (`var/eval/user-testing-<date>/case-19/runs/<agent>/run-<n>/`,
+   where `<agent>` is `baseline` or `proposed`).
    Run the survey and interview in [../survey.md](../survey.md) and save them to that folder.

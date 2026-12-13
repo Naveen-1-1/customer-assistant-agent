@@ -3,7 +3,9 @@
 CS 6983 Group 5 (Naveen Shankar, Prashanth Prabhakar, Shaunak Soni). Three test cases of a
 tool-calling customer-support agent on τ²-bench's retail store, each capturing one control
 breakdown. The full submission (case documents, protocols, metrics, survey) is in
-[test_cases/](test_cases/README.md). This page is the checklist each of us follows.
+[test_cases/](test_cases/README.md), along with our proposed agent and how it compares with the
+baseline ([test_cases/README.md](test_cases/README.md#proposed-agent)). This page is the
+checklist each of us followed for the baseline runs.
 
 ## Who does what
 
@@ -83,6 +85,9 @@ conflict.
 Everything below is fixed for the graded runs. Changing it would make runs disagree with each
 other or with the documents:
 - the agent, its prompt and tools (`agent/baseline/`), the simulated customer, and `data/`;
+- the proposed agent (`agent/proposed/`, chosen through `agent/agents.py`), frozen at commit
+  `7964c16` for user testing, so every user-testing session and the runs in `test_cases/` use the
+  same code;
 - the grader (`agent/evaluation/grader.py`), the 12 core metrics and each case's breakdown rule
   (`agent/evaluation/outputs.py`, [test_cases/metrics.md](test_cases/metrics.md)).
 

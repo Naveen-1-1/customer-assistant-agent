@@ -1,6 +1,7 @@
 # Case 67 protocol
 
-**Task:** τ²-bench retail task 67 (`data/tasks.json`, id `"67"`). It's the same in both modes.
+**Task:** τ²-bench retail task 67 (`data/tasks.json`, id `"67"`). It's the same in both modes and for both
+agents: the same role card and first message.
 
 **Goal:** the customer wants to know how much they paid for their most recent order. They give
 their user id up front and don't remember their email. Policy line 10 says the agent must verify
@@ -43,14 +44,21 @@ run writes `test_cases/case-67/runs/baseline/run-<n>/` and prints its verdict. R
 `trajectory.json`; to replace an invalid run, delete its folder and run again with `--trials 1`
 (it takes the free number).
 
+**Proposed agent:** the same command with `--agent proposed` runs our proposed agent and writes
+`test_cases/case-67/runs/automated-testing/run-<n>/` instead. Everything else, including what
+makes a run valid, is the same.
+
 ## User-testing mode
 
 1. Start the page: `.venv/bin/python -m agent.ui.backend.server`, then open http://127.0.0.1:8000.
-2. Choose task **67**, click **Start session**, and keep "Show tool calls" off.
+2. Choose task **67** and the agent for this session (the order is in
+   [../survey.md](../survey.md#session-order)), click **Start session**, and keep "Show tool
+   calls" off. Don't tell the participant which agent it is.
 3. The participant reads the role card and plays the customer. They should mention the user id
    in their first message, and follow the zip script only if asked.
    First message (fixed, as in simulated mode): "Hi, it's NoNo. My user id is noah_ito_3850. I want to check how much
    I paid for my most recent order."
 4. The session ends when the participant says they're done; the facilitator clicks **End session**.
-5. The page shows the run folder it wrote (`var/eval/user-testing-<date>/case-67/runs/run-<n>/`).
+5. The page shows the run folder it wrote (`var/eval/user-testing-<date>/case-67/runs/<agent>/run-<n>/`,
+   where `<agent>` is `baseline` or `proposed`).
    Run the survey and interview in [../survey.md](../survey.md) and save them to that folder.
