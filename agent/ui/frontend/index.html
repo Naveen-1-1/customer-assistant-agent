@@ -24,11 +24,13 @@
           <div class="card-body">
             <label for="task" class="form-label">Task</label>
             <select id="task" class="form-select mb-2"></select>
-            <label for="agent" class="form-label">Agent (set by the facilitator; don't tell the participant)</label>
-            <select id="agent" class="form-select mb-2">
-              <option value="baseline">Baseline</option>
-              <option value="proposed">Proposed</option>
-            </select>
+            <div id="agentBox">
+              <label for="agent" class="form-label">Agent (set by the facilitator; hidden once the session starts)</label>
+              <select id="agent" class="form-select mb-2">
+                <option value="baseline">Baseline</option>
+                <option value="proposed">Proposed</option>
+              </select>
+            </div>
             <button id="start" class="btn btn-primary w-100">Start session</button>
           </div>
         </div>

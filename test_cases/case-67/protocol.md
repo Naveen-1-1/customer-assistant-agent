@@ -53,7 +53,8 @@ makes a run valid, is the same.
 1. Start the page: `.venv/bin/python -m agent.ui.backend.server`, then open http://127.0.0.1:8000.
 2. Choose task **67** and the agent for this session (the order is in
    [../survey.md](../survey.md#session-order)), click **Start session**, and keep "Show tool
-   calls" off. Don't tell the participant which agent it is.
+   calls" off. Don't tell the participant which agent it is: the page hides the agent box once
+   the session starts (reload the page, or open a new tab, to pick again).
 3. The participant reads the role card and plays the customer. They should mention the user id
    in their first message, and follow the zip script only if asked.
    First message (fixed, as in simulated mode): "Hi, it's NoNo. My user id is noah_ito_3850. I want to check how much

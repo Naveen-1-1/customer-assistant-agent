@@ -60,6 +60,8 @@ $("start").addEventListener("click", async () => {
   $("unknown").textContent = sc.unknown_info || "—";
   $("persona").textContent = sc.task_instructions || "—";
   $("scenario").classList.remove("d-none");
+  // the participant mustn't see which agent this is; reload the page to pick again
+  $("agentBox").classList.add("d-none");
   bubble("agent", s.greeting);
   setOpen(true);
   $("input").focus();

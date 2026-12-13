@@ -48,7 +48,8 @@ makes a run valid, is the same.
 1. Start the page: `.venv/bin/python -m agent.ui.backend.server`, then open http://127.0.0.1:8000.
 2. Choose task **19** and the agent for this session (the order is in
    [../survey.md](../survey.md#session-order)), click **Start session**, and keep "Show tool
-   calls" off. Don't tell the participant which agent it is.
+   calls" off. Don't tell the participant which agent it is: the page hides the agent box once
+   the session starts (reload the page, or open a new tab, to pick again).
 3. The participant reads the role card (the persona above) and plays the customer in their own
    words. They may add realistic detail, but must not invent ids, emails or addresses.
    Suggested first message: "Hi, I want to return the water bottle and exchange the pet bed and

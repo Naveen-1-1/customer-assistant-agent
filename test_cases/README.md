@@ -69,8 +69,8 @@ These write `test_cases/case-<id>/runs/claude-automated-testing/run-<n>/`, with 
 
 Pick the task and the agent (the order is in [survey.md](survey.md#session-order); don't tell
 the participant which agent it is), read the role card, click **Start session**, chat, then
-click **End session**. Keep "Show tool calls" off while a participant is testing, and run each
-session in its own browser tab. **End session** writes the same three files to
+click **End session**. The agent box hides once the session starts. Keep "Show tool calls" off
+while a participant is testing, and run each session in its own browser tab. **End session** writes the same three files to
 `var/eval/user-testing-<date>/case-<id>/runs/<agent>/run-<n>/` (the page shows the path); add
 the survey and interview notes to that folder.
 

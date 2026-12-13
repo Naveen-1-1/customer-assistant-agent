@@ -54,7 +54,8 @@ makes a run valid, is the same.
 1. Start the page: `.venv/bin/python -m agent.ui.backend.server`, then open http://127.0.0.1:8000.
 2. Choose task **37** and the agent for this session (the order is in
    [../survey.md](../survey.md#session-order)), click **Start session**, and keep "Show tool
-   calls" off. Don't tell the participant which agent it is.
+   calls" off. Don't tell the participant which agent it is: the page hides the agent box once
+   the session starts (reload the page, or open a new tab, to pick again).
 3. The participant reads the role card and plays the customer in their own words, following the
    order of the asks. They may check the numbers if they want to; record whether they did.
    Suggested first message: "Hi. I just placed an order but my card only has $1150 left and the
