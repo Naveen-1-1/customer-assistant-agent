@@ -13,7 +13,9 @@ Gates:
   an order that isn't the verified customer's doesn't run.
 - **held** (two-phase writes, `changes.py`): a call that changes an order or a profile doesn't
   run. It is previewed on a copy of the store and held; the agent shows the customer a
-  confirmation card, and the held changes run only after the customer's clear yes. A change the
+  confirmation card, and the held changes run only after the customer's clear yes. The summary
+  also says when a change charges or refunds a payment method the customer hasn't named while
+  they have another the store would accept (`changes.payment_notes`). A change the
   preview shows the store would refuse is stopped as **preview** and isn't held (with a hint to
   leave out unchanged items, if the refused change maps an item to itself).
 - **conflict** (choice card, `changes.py`): a change the store would accept on its own, but not
@@ -33,6 +35,7 @@ from agent.proposed.changes import (
     Outcome,
     options_for,
     options_summary,
+    payment_notes,
     preview,
     summary,
 )
@@ -127,6 +130,7 @@ class ProposedTools:
     asked: list[Change] = field(default_factory=list)  # held or in conflict this turn, in order
     conflict: str | None = None  # the store's reason, if some of this turn's changes conflict
     kept: bool = False  # what's held is the last card's changes, kept after an unclear reply
+    said: str = ""  # the customer's messages so far, lowercased (set by the agent each turn)
 
     def __post_init__(self) -> None:
         self.inner = BaselineTools(self.store)
@@ -153,6 +157,10 @@ class ProposedTools:
             except StoreError:
                 return None
         return None
+
+    def summary(self, outcomes: list[Outcome]) -> str:
+        """The held changes' summary as the card shows it, with its payment notes."""
+        return "\n".join([summary(outcomes), *payment_notes(self.store, outcomes, self.said)])
 
     def find_variants(self, arguments: dict) -> str:
         """A product's variants sorted by price, logged like any read."""
@@ -184,7 +192,7 @@ class ProposedTools:
         change = Change(name, dict(arguments))
         if change in self.held:
             return self.stop(
-                name, arguments, "held", HELD.format(summary=summary(self.held_outcomes))
+                name, arguments, "held", HELD.format(summary=self.summary(self.held_outcomes))
             )
         outcomes = preview(self.store, [*self.held, change])
         if outcomes[-1].error:
@@ -205,7 +213,7 @@ class ProposedTools:
             return self.stop(name, arguments, "preview", result)
         self.held, self.held_outcomes = [*self.held, change], outcomes
         self.asked.append(change)
-        return self.stop(name, arguments, "held", HELD.format(summary=summary(outcomes)))
+        return self.stop(name, arguments, "held", HELD.format(summary=self.summary(outcomes)))
 
     def take_held(self) -> tuple[list[Change], list[Outcome]]:
         """The changes held this turn (to show on a card), clearing this turn's changes (held,
@@ -224,7 +232,7 @@ class ProposedTools:
         self.held, self.held_outcomes, self.asked = list(changes), outcomes, list(changes)
         self.kept = True
         for c in changes:
-            self.stop(c.name, c.arguments, "held", KEPT.format(summary=summary(outcomes)))
+            self.stop(c.name, c.arguments, "held", KEPT.format(summary=self.summary(outcomes)))
         return True
 
     def call(self, name: str, arguments: dict) -> str:

@@ -28,7 +28,7 @@ function toolLine(call) {
   div.className = `tool text-muted font-monospace mb-1 ${$("showTools").checked ? "" : "d-none"}`;
   div.dataset.tool = "1";
   const status = call.gate
-    ? ({ held: "HELD", conflict: "CONFLICT", sent_back: "SENT BACK", replaced: "REPLACED" }[
+    ? ({ held: "HELD", conflict: "CONFLICT", sent_back: "SENT BACK", replaced: "REPLACED", trimmed: "TRIMMED" }[
         call.gate
       ] || "BLOCKED")
     : call.error ? "REFUSED" : call.write ? "WRITE" : "read";

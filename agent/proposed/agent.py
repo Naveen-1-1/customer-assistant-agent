@@ -11,7 +11,13 @@ and `changes.py`.
 goes back to the model once, as a `gated` call (`sent_back`) with a note on what to fix. The
 second reply goes out, except that one still saying a waiting change is done is replaced by a
 fixed line above the card (gate `replaced`; from the regression runs, where the rewrite kept
-"has been processed").
+"has been processed"), and one still asking for a yes with nothing to confirm has those
+sentences cut (gate `trimmed`; from the regression runs, where the customer said yes to it and
+then had to confirm again on the card). The last step of a turn offers the model no tools, so
+the turn ends with a reply rather than an empty message; that reply is handled like a second
+one (from the regression runs, where a long lookup ran out of steps after a sent-back reply).
+**Card copies**: when the model writes its own copy of the card ("--- Please confirm..."), the
+reply is cut there (gate `trimmed`), so the customer sees only the real card that follows.
 - **Amounts** (from case 37: the baseline, and the proposed agent before this check, added up
   prices in the model and told the customer wrong totals, which drove an irreversible change):
   every dollar amount must appear in a tool result or in something the customer wrote.
@@ -26,9 +32,14 @@ fixed line above the card (gate `replaced`; from the regression runs, where the 
 **Unclear replies to a card** (from the regression runs: a yes the check couldn't read dropped
 the change silently, and the model then said it was done): only a clear no drops the waiting
 changes; any other reply that isn't a clear yes keeps them waiting and shows the card again,
-up to two times in a row. A third unclear reply drops them and the model is told to ask
-plainly (from a regression run where a chatty customer's yes wasn't read and the same card
-came back until the conversation ran out).
+up to two times in a row. A third unclear reply drops them and the model is told to ask what
+the customer wants, without asking for a yes (from a regression run where a chatty customer's
+yes wasn't read and the same card came back until the conversation ran out).
+
+**Payment method** (from a regression run where the model picked the payment method and the
+customer approved a card they never chose it on; policy: the customer provides it): when a
+change charges or refunds a method the customer hasn't named and they have another the store
+would accept, the card says which one it uses and lists the others.
 """
 
 import json
@@ -49,6 +60,7 @@ from agent.proposed.changes import (
     is_clear_no,
     is_clear_yes,
     options_for,
+    payment_notes,
     preview,
 )
 from agent.proposed.tools import FIND_VARIANTS_SPEC, OPEN_BEFORE_SIGN_IN, ProposedTools
@@ -98,8 +110,12 @@ CONTROLS = [
     "negation in the yes sentence or opening a later sentence, make it not clear); a clear "
     "no drops them; any other reply "
     "keeps them waiting and shows the card again, up to two times in a row, and a third drops "
-    "them; a turn that runs out of steps with changes held shows their card instead of an "
-    "empty reply",
+    "them (the model is told to ask what the customer wants, without asking for a yes); when a "
+    "change charges or refunds a payment method the customer hasn't named and they have "
+    "another the store would accept, the card says which one it uses and lists the others",
+    "last step: the last of a turn's steps offers the model no tools, so the turn ends with a "
+    "reply (handled like a rewrite: it isn't sent back); a turn that still ends with changes "
+    "held shows their card",
     "choice card: if a change works alone but not with the changes already held, nothing is "
     "held; a code-written card lists each set of the turn's changes that can all run, with its "
     "preview; the option the customer clearly picks by number goes on a confirmation card and "
@@ -108,10 +124,10 @@ CONTROLS = [
     "reply checks: a reply goes back to the model once before the customer sees it if it "
     "states a dollar amount that no tool result or customer message contains; says a change is "
     "done while it only waits for confirmation (or, before any change was made, says it took "
-    "an action); or asks the customer for a yes while no change is previewed (except in the "
-    "turn after unclear replies dropped a change, when the model is told to ask plainly); a "
-    "rewritten "
-    "reply that still says a waiting change is done is replaced by a fixed line above the card",
+    "an action); or asks the customer for a yes while no change is previewed; a rewritten "
+    "reply that still says a waiting change is done is replaced by a fixed line above the card, "
+    "and one that still asks for a yes has those sentences cut; a reply that copies the card "
+    "('--- Please confirm ...') is cut where the copy starts, above the real card",
     "refusal hint: when the store refuses an item change or exchange that maps an item to "
     "itself, the model is told to leave out the items that aren't changing",
 ]
@@ -132,12 +148,29 @@ STILL_WAITING = (
 # Unclear replies in a row that keep a card's changes waiting; the next one drops them, so a
 # yes the check can't read doesn't show the same card until the conversation runs out.
 MAX_KEEPS = 2
+# Not "ask whether they want it": the model then asked for a yes in its own words, and the
+# customer's yes only brought the card back to confirm again (from the regression runs).
 UNCLEAR_DROPPED = (
     "(Note from the system, not the customer: the customer's message above isn't a clear yes to "
-    "the summary you showed, so nothing was changed and those changes are no longer held. Ask the "
-    "customer plainly whether they want the change. If they do, call its tool again, and the "
-    "system shows them the summary to confirm.)"
+    "the summary you showed, so nothing was changed and those changes are no longer held. Answer "
+    "what they said and ask what they'd like to do, without asking them to confirm or reply yes: "
+    "if they want a change, call its tool, and the system shows them the summary to confirm.)"
 )
+# The last step of a turn offers no tools, so the turn ends with a reply rather than none (from
+# the regression runs: a long lookup ran out of steps and the customer got an empty message).
+LAST_STEP = (
+    "(Note from the system, not the customer: no more tool calls are possible this turn. Write "
+    "your reply to the customer now, using only what the tool results above say.)"
+)
+# A line where the model starts writing its own copy of the card ("--- Please confirm this
+# cancellation (nothing changes until you reply yes) ---"); the real card follows the reply.
+CARD_COPY = re.compile(
+    r"^[ \t*_>#]*-{3,}[^\n]*\b(?:confirm|choose|nothing changes)\b", re.IGNORECASE | re.MULTILINE
+)
+# What the customer sees if a reply was only a request for a yes, with nothing to confirm.
+OPEN_QUESTION = "What would you like me to do?"
+LINE_SENTENCE = re.compile(r"(?<=[.!?])\s+")
+MARKDOWN_ONLY = re.compile(r"^[\s*_`#>~\-]*$")
 # What the customer sees above the card when the model's rewritten reply still says a waiting
 # change is done.
 CARD_LEAD = "Nothing has been changed yet. Please check the summary below."
@@ -224,6 +257,25 @@ def cents(number: str) -> int | None:
         return None
 
 
+def without_card_copy(text: str) -> str:
+    """The reply up to where the model starts its own copy of the card."""
+    m = CARD_COPY.search(text)
+    return text[: m.start()].rstrip() if m else text
+
+
+def without_asks(text: str) -> str:
+    """The reply without the sentences that ask the customer for a yes (a line left with only
+    markdown goes too)."""
+    lines = []
+    for line in text.split("\n"):
+        if CONFIRM_ASK.search(line):
+            line = " ".join(s for s in LINE_SENTENCE.split(line) if not CONFIRM_ASK.search(s))
+            if MARKDOWN_ONLY.match(line):
+                continue
+        lines.append(line)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
 @dataclass
 class ProposedAgent:
     store: RetailStore
@@ -299,7 +351,8 @@ class ProposedAgent:
             self.awaiting = held
             if not kept:  # a new card: its count of unclear replies starts again
                 self.unclear_replies = 0
-            return confirmation_card(outcomes, again=kept)
+            notes = payment_notes(self.store, outcomes, self.tools.said)
+            return confirmation_card(outcomes, again=kept, notes=notes)
         return ""
 
     def unbacked_amounts(self, text: str) -> list[str]:
@@ -318,19 +371,16 @@ class ProposedAgent:
                 out.append(f"${amount}")
         return out
 
-    def reply_problems(
-        self, text: str, committed: bool, asking_plainly: bool = False
-    ) -> dict[str, list[str]]:
+    def reply_problems(self, text: str, committed: bool) -> dict[str, list[str]]:
         """What the reply checks find in a draft reply: amounts no tool or customer gave; claims
         that a change is done when none was made this turn and one waits for confirmation (or
-        none has been made at all); and, with nothing previewed, a request for a yes (except in
-        the turn the model was told to ask plainly, after unclear replies dropped a change)."""
+        none has been made at all); and, with nothing previewed, a request for a yes."""
         found = {"amounts": self.unbacked_amounts(text)}
         waiting = bool(self.tools.held or self.tools.conflict)
         if not committed and (waiting or self.commits == 0):
             pattern = DONE_CLAIM if waiting else ACTION_CLAIM
             found["claims"] = list(dict.fromkeys(m.group(0) for m in pattern.finditer(text)))
-        if not waiting and not asking_plainly:
+        if not waiting:
             found["asks"] = list(dict.fromkeys(m.group(0) for m in CONFIRM_ASK.finditer(text)))
         return {k: v for k, v in found.items() if v}
 
@@ -341,6 +391,7 @@ class ProposedAgent:
         can't all be made; a clear pick by number shows that option's confirmation card). A
         reply that fails the reply checks goes back to the model once."""
         self.customer_texts.append(customer_text)
+        self.tools.said = "\n".join(self.customer_texts).lower()
         sent_back = committed = False
         awaiting, self.awaiting = self.awaiting, []
         options, self.awaiting_options = self.awaiting_options, []
@@ -349,7 +400,6 @@ class ProposedAgent:
         yes = bool(awaiting) and is_clear_yes(customer_text)
         unclear = bool(awaiting) and not yes and not is_clear_no(customer_text)
         unclear_before, self.unclear_replies = self.unclear_replies, 0
-        asking_plainly = False  # set when unclear replies dropped the card's changes
         if yes:
             self.messages.append({"role": "user", "content": customer_text})
             self.commit(awaiting)
@@ -358,7 +408,8 @@ class ProposedAgent:
             # A pick isn't a yes: the chosen option goes on a confirmation card, like any change.
             assert pick is not None
             self.messages.append({"role": "user", "content": customer_text})
-            text = confirmation_card(chosen)
+            notes = payment_notes(self.store, chosen, self.tools.said)
+            text = confirmation_card(chosen, notes=notes)
             self.awaiting = options[pick]
             self.messages.append({"role": "assistant", "content": text})
             return text, False
@@ -368,29 +419,43 @@ class ProposedAgent:
             self.messages.append({"role": "user", "content": f"{customer_text}\n\n{note}"})
         elif awaiting or options:
             note = (UNCLEAR_DROPPED if unclear else NOT_CONFIRMED) if awaiting else NOT_CHOSEN
-            asking_plainly = unclear
             self.messages.append({"role": "user", "content": f"{customer_text}\n\n{note}"})
         else:
             self.messages.append({"role": "user", "content": customer_text})
 
-        for _ in range(self.max_steps_per_turn):
-            msg = await complete(
-                self.settings, self.limiter, self.model, self.messages, tools=self.tool_specs()
-            )
+        for step in range(self.max_steps_per_turn):
+            last = step == self.max_steps_per_turn - 1
+            if last:  # no tools: the model has to write its reply
+                notice = {"role": "user", "content": LAST_STEP}
+                msg = await complete(
+                    self.settings, self.limiter, self.model, [*self.messages, notice]
+                )
+            else:
+                msg = await complete(
+                    self.settings, self.limiter, self.model, self.messages, tools=self.tool_specs()
+                )
             self.llm_calls += 1
             calls = msg.tool_calls or []
             if not calls:
                 text = (msg.content or "").strip()
-                problems = self.reply_problems(text, committed, asking_plainly)
+                problems = self.reply_problems(text, committed)
                 waiting = bool(self.tools.held or self.tools.conflict)
-                if sent_back and waiting and problems.get("claims"):
+                final = sent_back or last  # this reply can't go back to the model
+                if final and waiting and problems.get("claims"):
                     # The rewrite still calls a waiting change done: the customer gets a fixed
                     # line above the card instead.
                     fixed = CHOICE_LEAD if self.tools.conflict else CARD_LEAD
                     draft = {"draft": text, "claims": problems["claims"]}
                     self.tools.stop("agent_reply", draft, "replaced", fixed)
                     text = fixed
-                elif problems and not sent_back:
+                elif final and problems.get("asks"):
+                    # The rewrite still asks for a yes with nothing to confirm: those sentences
+                    # are cut, so the customer doesn't say yes only to be asked again on a card.
+                    trimmed = without_asks(text) or OPEN_QUESTION
+                    draft = {"draft": text, "asks": problems["asks"]}
+                    self.tools.stop("agent_reply", draft, "trimmed", trimmed)
+                    text = trimmed
+                elif problems and not final:
                     sent_back = True
                     parts = []
                     if "amounts" in problems:
@@ -405,6 +470,13 @@ class ProposedAgent:
                     self.messages.append({"role": "assistant", "content": text})
                     self.messages.append({"role": "user", "content": note})
                     continue
+                if waiting and CARD_COPY.search(text):
+                    # The model wrote its own copy of the card: the customer gets only the real
+                    # one, which follows the reply.
+                    lead = CHOICE_LEAD if self.tools.conflict else CARD_LEAD
+                    trimmed = without_card_copy(text) or lead
+                    self.tools.stop("agent_reply", {"draft": text}, "trimmed", trimmed)
+                    text = trimmed
                 text = f"{text}\n\n{self.card()}".strip()
                 self.messages.append({"role": "assistant", "content": text})
                 return text, False

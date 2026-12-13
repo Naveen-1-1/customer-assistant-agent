@@ -11,6 +11,10 @@ return and an exchange on the same delivered order), the customer gets a **choic
 instead: one option per largest set of the changes that can all run, each with its preview,
 and picks one by number. The pick isn't a yes: the chosen option then goes on a confirmation
 card, so every change runs only after the same clear yes.
+
+When a change charges or refunds a payment method the customer hasn't named, and they have
+another the store would accept for it, the card says which one it uses and lists the others
+(`payment_notes`; policy: the customer provides the payment method).
 """
 
 import re
@@ -19,7 +23,7 @@ from itertools import combinations
 
 from agent.baseline.tools import WRITE_TOOLS, BaselineTools
 from agent.store import InMemoryBackend, RetailStore, StoreError
-from agent.store.schema import Order, User, UserAddress
+from agent.store.schema import CreditCard, GiftCard, Order, PaymentMethod, User, UserAddress
 
 # Every change to an order or a profile. The hand-off to a human isn't a change to confirm.
 HELD_TOOLS = WRITE_TOOLS - {"transfer_to_human_agents"}
@@ -367,13 +371,83 @@ def summary(outcomes: list[Outcome]) -> str:
     return "\n".join(out)
 
 
-def confirmation_card(outcomes: list[Outcome], again: bool = False) -> str:
-    """The card; `again` when it repeats a card the customer hasn't clearly answered."""
+# Changes that charge or refund a payment method named in the call. Policy: the customer provides
+# the payment method for a price difference or a refund, so the card says when they haven't.
+PAYMENT_TOOLS = {
+    "modify_pending_order_items",
+    "exchange_delivered_order_items",
+    "return_delivered_order_items",
+    "modify_pending_order_payment",
+}
+SAME_AS_BEFORE = re.compile(r"\boriginal\b|\bsame (?:payment|card|method)\b")
+
+
+def _named(pm: PaymentMethod, methods: dict[str, PaymentMethod], said: str, original: bool) -> bool:
+    """Whether the customer's messages (`said`, lowercased) name this payment method: its brand
+    or last four digits (or "credit" if it's their only credit card), "paypal" or "gift"; or
+    "original" / "same card" when it's the order's original method."""
+    if isinstance(pm, CreditCard):
+        words = [pm.brand.lower(), pm.last_four]
+        if sum(isinstance(m, CreditCard) for m in methods.values()) == 1:
+            words.append("credit")
+    else:
+        words = ["gift"] if isinstance(pm, GiftCard) else ["paypal"]
+    if any(re.search(rf"\b{re.escape(w)}", said) for w in words if w):
+        return True
+    return original and bool(SAME_AS_BEFORE.search(said))
+
+
+def payment_notes(store: RetailStore, outcomes: list[Outcome], said: str) -> list[str]:
+    """A line for each change that charges or refunds a payment method the customer hasn't
+    named (`said`: their messages, lowercased), when the store would accept another of theirs
+    for it: which one it uses and which others they have. From a regression run where the model
+    picked the method and the customer approved a card they never chose it on."""
+    out = []
+    for o in outcomes:
+        a = o.change.arguments
+        pm_id = str(a.get("payment_method_id") or "")
+        if o.change.name not in PAYMENT_TOOLS or not pm_id or not isinstance(o.before, Order):
+            continue
+        uid = o.before.user_id
+        try:
+            methods = store.get_user(uid).payment_methods
+        except StoreError:
+            continue
+        pm = methods.get(pm_id)
+        if pm is None or len(methods) < 2:
+            continue
+        history = o.before.payment_history
+        if _named(pm, methods, said, bool(history) and history[0].payment_method_id == pm_id):
+            continue
+        others = [
+            other
+            for other in methods
+            if other != pm_id
+            and not preview(store, [Change(o.change.name, {**a, "payment_method_id": other})])[
+                -1
+            ].error
+        ]
+        if others:
+            labels = ", ".join(method(store, uid, other) for other in others)
+            out.append(
+                f"You didn't say which payment method to use for order {o.before.order_id}, so "
+                f"this uses your {method(store, uid, pm_id)}. You also have: {labels}. To use one "
+                "of those instead, tell me which."
+            )
+    return out
+
+
+def confirmation_card(
+    outcomes: list[Outcome], again: bool = False, notes: list[str] | None = None
+) -> str:
+    """The card; `again` when it repeats a card the customer hasn't clearly answered; `notes`
+    (from `payment_notes`) go below the summary."""
     head = "Please confirm this change" if len(outcomes) == 1 else "Please confirm these changes"
     if again:
         head = "Still waiting for a clear yes: " + head[0].lower() + head[1:]
+    body = "\n".join([summary(outcomes), *(notes or [])])
     return (
-        f"--- {head} (nothing changes until you reply yes) ---\n{summary(outcomes)}\n"
+        f"--- {head} (nothing changes until you reply yes) ---\n{body}\n"
         'Reply "yes" to confirm, or tell me what you\'d like to change.'
     )
 
