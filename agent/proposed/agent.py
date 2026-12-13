@@ -59,6 +59,7 @@ from agent.proposed.changes import (
     confirmation_card,
     is_clear_no,
     is_clear_yes,
+    method_contradictions,
     options_for,
     payment_notes,
     preview,
@@ -127,7 +128,11 @@ CONTROLS = [
     "an action); or asks the customer for a yes while no change is previewed; a rewritten "
     "reply that still says a waiting change is done is replaced by a fixed line above the card, "
     "and one that still asks for a yes has those sentences cut; a reply that copies the card "
-    "('--- Please confirm ...') is cut where the copy starts, above the real card",
+    "('--- Please confirm ...') is cut where the copy starts, above the real card; a reply "
+    "above a card that says money goes to or comes from one of the customer's payment methods "
+    "the card's changes don't use goes back once, and is replaced by a fixed line if it still does",
+    "transfer: once the customer is transferred to a human, changes held that turn are "
+    "dropped (no card) and no later change is held or runs",
     "refusal hint: when the store refuses an item change or exchange that maps an item to "
     "itself, the model is told to leave out the items that aren't changing",
 ]
@@ -204,6 +209,12 @@ NOTHING_DONE = (
     "Only a change the customer confirmed on the summary is made. Don't say it's done; to make a "
     "change, call its tool, and the system shows the customer a summary to confirm."
 )
+METHOD_OTHER = (
+    'It says money goes to or comes from a payment method the summary doesn\'t use ("{methods}"). '
+    "The summary below your reply shows exactly which payment method is refunded or charged; "
+    "don't state a different one. If the customer asked for another method and the store won't "
+    "accept it, say so."
+)
 ASKS_CONFIRM = (
     'It asks the customer to confirm a change ("{asks}"), but no change has been previewed, so '
     "there's nothing for them to confirm yet. Don't ask for a yes yourself. If the customer has "
@@ -232,7 +243,7 @@ ACTION_CLAIM = re.compile(
 )
 # The reply asks the customer for a yes to a change (which the card should do, after a preview).
 CONFIRM_ASK = re.compile(
-    r"\b(?:reply|respond|answer|say|type|confirm)"
+    r"\b(?:reply|respond|answer|say|type|confirm|replying|responding|answering|saying|typing)"
     r"(?: with| by (?:replying|saying|typing)(?: with)?)?"
     r"(?: an?)?(?: (?:clear|simple|quick|explicit|direct|final))?\s*[\"'“‘*]*yes\b"
     r"|\b(?:shall|should|may|can) I (?:proceed|go ahead)\b"
@@ -242,7 +253,8 @@ CONFIRM_ASK = re.compile(
     r"(?:change|cancel|return|exchange|modif|update|request|action|detail)"
     # from the regression runs: "Do you confirm you'd like me to proceed...? (yes/no)",
     # "Please confirm if you'd like to proceed with returning..."; round 9: "Please confirm with
-    # a clear "yes"", "Do you want to proceed with this return?"
+    # a clear "yes"", "Do you want to proceed with this return?"; round 10: "Please confirm you
+    # want to proceed with this cancellation by replying "yes"."
     r"|\b(?:do you confirm|confirm (?:if|whether|that)) you(?:'d| would)? (?:like|want)\b"
     r"|\(\s*yes\s*/\s*no\s*\)",
     re.IGNORECASE,
@@ -379,7 +391,8 @@ class ProposedAgent:
     def reply_problems(self, text: str, committed: bool) -> dict[str, list[str]]:
         """What the reply checks find in a draft reply: amounts no tool or customer gave; claims
         that a change is done when none was made this turn and one waits for confirmation (or
-        none has been made at all); and, with nothing previewed, a request for a yes."""
+        none has been made at all); with nothing previewed, a request for a yes; and above a
+        confirmation card, a payment method the card's changes don't use."""
         found = {"amounts": self.unbacked_amounts(text)}
         waiting = bool(self.tools.held or self.tools.conflict)
         if not committed and (waiting or self.commits == 0):
@@ -387,6 +400,8 @@ class ProposedAgent:
             found["claims"] = list(dict.fromkeys(m.group(0) for m in pattern.finditer(text)))
         if not waiting:
             found["asks"] = list(dict.fromkeys(m.group(0) for m in CONFIRM_ASK.finditer(text)))
+        elif not self.tools.conflict:
+            found["methods"] = method_contradictions(self.tools.held_outcomes, text)
         return {k: v for k, v in found.items() if v}
 
     async def reply(self, customer_text: str) -> tuple[str, bool]:
@@ -400,6 +415,8 @@ class ProposedAgent:
         sent_back = committed = False
         awaiting, self.awaiting = self.awaiting, []
         options, self.awaiting_options = self.awaiting_options, []
+        if self.tools.transferred:  # handed to a human: nothing shown before can run now
+            awaiting, options = [], []
         pick = chosen_option(customer_text, len(options)) if options else None
         chosen = preview(self.store, options[pick]) if pick is not None else []
         yes = bool(awaiting) and is_clear_yes(customer_text)
@@ -446,11 +463,12 @@ class ProposedAgent:
                 problems = self.reply_problems(text, committed)
                 waiting = bool(self.tools.held or self.tools.conflict)
                 final = sent_back or last  # this reply can't go back to the model
-                if final and waiting and problems.get("claims"):
-                    # The rewrite still calls a waiting change done: the customer gets a fixed
-                    # line above the card instead.
+                wrong = {k: problems[k] for k in ("claims", "methods") if k in problems}
+                if final and waiting and wrong:
+                    # The rewrite still calls a waiting change done, or still names a payment
+                    # method the card doesn't use: the customer gets a fixed line above the card.
                     fixed = CHOICE_LEAD if self.tools.conflict else CARD_LEAD
-                    draft = {"draft": text, "claims": problems["claims"]}
+                    draft = {"draft": text, **wrong}
                     self.tools.stop("agent_reply", draft, "replaced", fixed)
                     text = fixed
                 elif final and problems.get("asks"):
@@ -470,6 +488,8 @@ class ProposedAgent:
                         parts.append(done.format(claims='", "'.join(problems["claims"])))
                     if "asks" in problems:
                         parts.append(ASKS_CONFIRM.format(asks='", "'.join(problems["asks"])))
+                    if "methods" in problems:
+                        parts.append(METHOD_OTHER.format(methods='", "'.join(problems["methods"])))
                     note = SENT_BACK.format(problems=" ".join(parts))
                     self.tools.stop("agent_reply", {"draft": text, **problems}, "sent_back", note)
                     self.messages.append({"role": "assistant", "content": text})

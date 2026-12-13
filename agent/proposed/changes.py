@@ -437,6 +437,64 @@ def payment_notes(store: RetailStore, outcomes: list[Outcome], said: str) -> lis
     return out
 
 
+# A sentence that says where money goes or comes from, and one that only explains, offers or
+# asks (those may name other methods: "Refunds can't go to your gift card", "or PayPal?").
+MONEY_CUE = re.compile(r"\b(?:refund\w*|back to|charg\w*|paid|pay|credited)\b")
+NOT_A_STATEMENT = re.compile(
+    r"\b(?:not|no|never|cannot|instead|rather|prefer|if you|would you|could)\b|n't\b|\?\s*$"
+)
+
+
+def moved_method_ids(o: Outcome) -> set[str]:
+    """The payment method ids a previewed change refunds or charges (both ends of a switch)."""
+    a, before, after = o.change.arguments, o.before, o.after
+    if not isinstance(before, Order) or not isinstance(after, Order):
+        return set()
+    name = o.change.name
+    if name == "cancel_pending_order":
+        return {r.payment_method_id for r in after.payment_history[len(before.payment_history) :]}
+    if name == "modify_pending_order_items" and after.payment_history:
+        return {after.payment_history[-1].payment_method_id}
+    if name == "exchange_delivered_order_items" and after.exchange_payment_method_id:
+        return {after.exchange_payment_method_id}
+    if name == "return_delivered_order_items" and after.return_payment_method_id:
+        return {after.return_payment_method_id}
+    if name == "modify_pending_order_payment":
+        original = before.payment_history[:1]
+        return {str(a.get("payment_method_id")), *(r.payment_method_id for r in original)}
+    return set()
+
+
+def method_contradictions(outcomes: list[Outcome], text: str) -> list[str]:
+    """Sentences of `text` (the reply shown above the card) that say money goes to or comes from
+    one of the customer's payment methods that the card's changes don't use, naming none they
+    do. From a regression run where the reply said "back to your gift card, immediately" above
+    a card refunding a credit card, and the customer's yes quoted the reply."""
+    ids: set[str] = set()
+    originals: set[str] = set()
+    user = None
+    for o in outcomes:
+        ids |= moved_method_ids(o)
+        if isinstance(o.before, Order):
+            user = user or o.before.user_id
+            originals |= {r.payment_method_id for r in o.before.payment_history[:1]}
+    if not ids or user is None:
+        return []
+    try:
+        methods = outcomes[-1].store.get_user(user).payment_methods
+    except StoreError:
+        return []
+    out = []
+    for sentence in SENTENCE_BREAK.split(text):
+        low = MARKDOWN.sub("", sentence).lower().strip()
+        if not MONEY_CUE.search(low) or NOT_A_STATEMENT.search(low):
+            continue
+        named = {i for i, pm in methods.items() if _named(pm, methods, low, i in originals)}
+        if named and not named & ids:
+            out.append(MARKDOWN.sub("", sentence).strip())
+    return out
+
+
 def confirmation_card(
     outcomes: list[Outcome], again: bool = False, notes: list[str] | None = None
 ) -> str:

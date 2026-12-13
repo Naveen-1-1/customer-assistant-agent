@@ -21,6 +21,10 @@ Gates:
 - **conflict** (choice card, `changes.py`): a change the store would accept on its own, but not
   together with the changes already held this turn, is stopped as **conflict**. The customer is
   shown each set of this turn's changes that can all run, and picks one.
+- **transferred** (policy: transfer to a human, then stop; from regression runs where a change
+  held when the agent transferred ran on the customer's next yes, or crashed the preview): once
+  `transfer_to_human_agents` has run, the changes held that turn are dropped, no card is shown,
+  and no later change runs.
 
 One tool is added: `find_variants`, a product's variants sorted by price.
 """
@@ -62,6 +66,14 @@ HELD = (
     "all checked together."
 )
 NOT_POSSIBLE = "Not possible, so nothing was held or changed. The store says: {result}"
+TRANSFERRED = (
+    "Not held, not run: the customer has been transferred to a human agent, so no changes are "
+    "made in this conversation any more. Nothing has changed."
+)
+DROPPED_ON_TRANSFER = (
+    "\n(Note from the system: the changes held this turn were dropped when you transferred the "
+    "customer, so nothing was changed and no summary is shown.)"
+)
 KEPT = (
     "Still held, not run: the customer's reply wasn't a clear yes or no, so this change still "
     "waits, and the system shows the customer this summary again below your reply:\n{summary}"
@@ -131,6 +143,7 @@ class ProposedTools:
     conflict: str | None = None  # the store's reason, if some of this turn's changes conflict
     kept: bool = False  # what's held is the last card's changes, kept after an unclear reply
     said: str = ""  # the customer's messages so far, lowercased (set by the agent each turn)
+    transferred: bool = False  # handed to a human: nothing is held or run after that
 
     def __post_init__(self) -> None:
         self.inner = BaselineTools(self.store)
@@ -245,8 +258,15 @@ class ProposedTools:
         if name == "find_variants":
             return self.find_variants(arguments)
         if name in HELD_TOOLS:
+            if self.transferred:
+                return self.stop(name, arguments, "transferred", TRANSFERRED)
             return self.hold(name, arguments)
         result = self.run(name, arguments)
+        if name == "transfer_to_human_agents" and not self.calls[-1].error:
+            self.transferred = True
+            if self.held or self.asked or self.conflict:
+                self.take_held()
+                result += DROPPED_ON_TRANSFER
         if name in SIGN_IN_TOOLS and not self.calls[-1].error and self.verified_user is None:
             self.verified_user = result.strip()
         return result
