@@ -169,7 +169,8 @@ CARD_COPY = re.compile(
 )
 # What the customer sees if a reply was only a request for a yes, with nothing to confirm.
 OPEN_QUESTION = "What would you like me to do?"
-LINE_SENTENCE = re.compile(r"(?<=[.!?])\s+")
+# Sentence ends, also inside bold: "It ships today.** Reply yes."
+LINE_SENTENCE = re.compile(r"(?:(?<=[.!?])|(?<=[.!?]\*)|(?<=[.!?]\*\*))\s+")
 MARKDOWN_ONLY = re.compile(r"^[\s*_`#>~\-]*$")
 # What the customer sees above the card when the model's rewritten reply still says a waiting
 # change is done.
@@ -232,14 +233,16 @@ ACTION_CLAIM = re.compile(
 # The reply asks the customer for a yes to a change (which the card should do, after a preview).
 CONFIRM_ASK = re.compile(
     r"\b(?:reply|respond|answer|say|type|confirm)"
-    r"(?: with| by (?:replying|saying|typing)(?: with)?)?\s*[\"'“‘*]*yes\b"
+    r"(?: with| by (?:replying|saying|typing)(?: with)?)?"
+    r"(?: an?)?(?: (?:clear|simple|quick|explicit|direct|final))?\s*[\"'“‘*]*yes\b"
     r"|\b(?:shall|should|may|can) I (?:proceed|go ahead)\b"
     r"|\bwould you like (?:me )?to (?:proceed|go ahead)\b"
-    r"|\bdo you (?:want|wish) me to (?:proceed|go ahead)\b"
+    r"|\bdo you (?:want|wish) (?:me )?to (?:proceed|go ahead)\b"
     r"|\bdo you confirm (?:the |this |these |that )?"
     r"(?:change|cancel|return|exchange|modif|update|request|action|detail)"
     # from the regression runs: "Do you confirm you'd like me to proceed...? (yes/no)",
-    # "Please confirm if you'd like to proceed with returning..."
+    # "Please confirm if you'd like to proceed with returning..."; round 9: "Please confirm with
+    # a clear "yes"", "Do you want to proceed with this return?"
     r"|\b(?:do you confirm|confirm (?:if|whether|that)) you(?:'d| would)? (?:like|want)\b"
     r"|\(\s*yes\s*/\s*no\s*\)",
     re.IGNORECASE,
@@ -265,13 +268,15 @@ def without_card_copy(text: str) -> str:
 
 def without_asks(text: str) -> str:
     """The reply without the sentences that ask the customer for a yes (a line left with only
-    markdown goes too)."""
+    markdown goes too, and a line left with half a bold span loses its bold)."""
     lines = []
     for line in text.split("\n"):
         if CONFIRM_ASK.search(line):
             line = " ".join(s for s in LINE_SENTENCE.split(line) if not CONFIRM_ASK.search(s))
             if MARKDOWN_ONLY.match(line):
                 continue
+            if line.count("**") % 2:  # the cut took one end of a bold span
+                line = line.replace("**", "")
         lines.append(line)
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 
