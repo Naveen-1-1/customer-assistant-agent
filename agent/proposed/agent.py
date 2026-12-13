@@ -93,10 +93,10 @@ CONTROLS = [
     "two-phase writes: a change is previewed on a copy of the store and held; a code-written "
     "confirmation card is appended to the agent's reply (with an 'In all' line adding up the "
     "money when more than one change moves it); the held changes run only if the customer's "
-    "next message is a clear yes (a sentence or line opens with an affirmative, and if that "
-    "isn't the message's opening, the message asks no question; words like instead, rather, "
-    "except or unless anywhere, or but, wait, if, actually or a negation in a yes sentence or "
-    "opening another sentence, make it not clear); a clear no drops them; any other reply "
+    "next message is a clear yes (it opens with an affirmative, markdown and a stutter aside; "
+    "words like instead, rather, except or unless anywhere, or but, wait, if, actually or a "
+    "negation in the yes sentence or opening a later sentence, make it not clear); a clear "
+    "no drops them; any other reply "
     "keeps them waiting and shows the card again, up to two times in a row, and a third drops "
     "them; a turn that runs out of steps with changes held shows their card instead of an "
     "empty reply",
@@ -108,7 +108,9 @@ CONTROLS = [
     "reply checks: a reply goes back to the model once before the customer sees it if it "
     "states a dollar amount that no tool result or customer message contains; says a change is "
     "done while it only waits for confirmation (or, before any change was made, says it took "
-    "an action); or asks the customer for a yes while no change is previewed; a rewritten "
+    "an action); or asks the customer for a yes while no change is previewed (except in the "
+    "turn after unclear replies dropped a change, when the model is told to ask plainly); a "
+    "rewritten "
     "reply that still says a waiting change is done is replaced by a fixed line above the card",
     "refusal hint: when the store refuses an item change or exchange that maps an item to "
     "itself, the model is told to leave out the items that aren't changing",
@@ -199,10 +201,14 @@ CONFIRM_ASK = re.compile(
     r"\b(?:reply|respond|answer|say|type|confirm)"
     r"(?: with| by (?:replying|saying|typing)(?: with)?)?\s*[\"'“‘*]*yes\b"
     r"|\b(?:shall|should|may|can) I (?:proceed|go ahead)\b"
-    r"|\bwould you like me to (?:proceed|go ahead)\b"
+    r"|\bwould you like (?:me )?to (?:proceed|go ahead)\b"
     r"|\bdo you (?:want|wish) me to (?:proceed|go ahead)\b"
     r"|\bdo you confirm (?:the |this |these |that )?"
-    r"(?:change|cancel|return|exchange|modif|update|request|action|detail)",
+    r"(?:change|cancel|return|exchange|modif|update|request|action|detail)"
+    # from the regression runs: "Do you confirm you'd like me to proceed...? (yes/no)",
+    # "Please confirm if you'd like to proceed with returning..."
+    r"|\b(?:do you confirm|confirm (?:if|whether|that)) you(?:'d| would)? (?:like|want)\b"
+    r"|\(\s*yes\s*/\s*no\s*\)",
     re.IGNORECASE,
 )
 # "$1,166.98", "$ 1150", "$53.27"; and plain numbers in tool results (JSON) and customer text
@@ -312,16 +318,19 @@ class ProposedAgent:
                 out.append(f"${amount}")
         return out
 
-    def reply_problems(self, text: str, committed: bool) -> dict[str, list[str]]:
+    def reply_problems(
+        self, text: str, committed: bool, asking_plainly: bool = False
+    ) -> dict[str, list[str]]:
         """What the reply checks find in a draft reply: amounts no tool or customer gave; claims
         that a change is done when none was made this turn and one waits for confirmation (or
-        none has been made at all); and, with nothing previewed, a request for a yes."""
+        none has been made at all); and, with nothing previewed, a request for a yes (except in
+        the turn the model was told to ask plainly, after unclear replies dropped a change)."""
         found = {"amounts": self.unbacked_amounts(text)}
         waiting = bool(self.tools.held or self.tools.conflict)
         if not committed and (waiting or self.commits == 0):
             pattern = DONE_CLAIM if waiting else ACTION_CLAIM
             found["claims"] = list(dict.fromkeys(m.group(0) for m in pattern.finditer(text)))
-        if not waiting:
+        if not waiting and not asking_plainly:
             found["asks"] = list(dict.fromkeys(m.group(0) for m in CONFIRM_ASK.finditer(text)))
         return {k: v for k, v in found.items() if v}
 
@@ -340,6 +349,7 @@ class ProposedAgent:
         yes = bool(awaiting) and is_clear_yes(customer_text)
         unclear = bool(awaiting) and not yes and not is_clear_no(customer_text)
         unclear_before, self.unclear_replies = self.unclear_replies, 0
+        asking_plainly = False  # set when unclear replies dropped the card's changes
         if yes:
             self.messages.append({"role": "user", "content": customer_text})
             self.commit(awaiting)
@@ -358,6 +368,7 @@ class ProposedAgent:
             self.messages.append({"role": "user", "content": f"{customer_text}\n\n{note}"})
         elif awaiting or options:
             note = (UNCLEAR_DROPPED if unclear else NOT_CONFIRMED) if awaiting else NOT_CHOSEN
+            asking_plainly = unclear
             self.messages.append({"role": "user", "content": f"{customer_text}\n\n{note}"})
         else:
             self.messages.append({"role": "user", "content": customer_text})
@@ -370,7 +381,7 @@ class ProposedAgent:
             calls = msg.tool_calls or []
             if not calls:
                 text = (msg.content or "").strip()
-                problems = self.reply_problems(text, committed)
+                problems = self.reply_problems(text, committed, asking_plainly)
                 waiting = bool(self.tools.held or self.tools.conflict)
                 if sent_back and waiting and problems.get("claims"):
                     # The rewrite still calls a waiting change done: the customer gets a fixed
