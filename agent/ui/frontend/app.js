@@ -28,7 +28,9 @@ function toolLine(call) {
   div.className = `tool text-muted font-monospace mb-1 ${$("showTools").checked ? "" : "d-none"}`;
   div.dataset.tool = "1";
   const status = call.gate
-    ? ({ held: "HELD", conflict: "CONFLICT", sent_back: "SENT BACK" }[call.gate] || "BLOCKED")
+    ? ({ held: "HELD", conflict: "CONFLICT", sent_back: "SENT BACK", replaced: "REPLACED" }[
+        call.gate
+      ] || "BLOCKED")
     : call.error ? "REFUSED" : call.write ? "WRITE" : "read";
   div.textContent = `[${status}] ${call.name}(${JSON.stringify(call.arguments)}) → ${call.result.slice(0, 160)}`;
   $("chat").appendChild(div);

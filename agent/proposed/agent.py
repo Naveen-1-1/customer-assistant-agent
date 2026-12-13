@@ -9,7 +9,9 @@ and `changes.py`.
 
 **Reply checks**: before a reply reaches the customer, code checks it, and a reply that fails
 goes back to the model once, as a `gated` call (`sent_back`) with a note on what to fix. The
-second reply goes out either way.
+second reply goes out, except that one still saying a waiting change is done is replaced by a
+fixed line above the card (gate `replaced`; from the regression runs, where the rewrite kept
+"has been processed").
 - **Amounts** (from case 37: the baseline, and the proposed agent before this check, added up
   prices in the model and told the customer wrong totals, which drove an irreversible change):
   every dollar amount must appear in a tool result or in something the customer wrote.
@@ -23,7 +25,10 @@ second reply goes out either way.
 
 **Unclear replies to a card** (from the regression runs: a yes the check couldn't read dropped
 the change silently, and the model then said it was done): only a clear no drops the waiting
-changes; any other reply that isn't a clear yes keeps them waiting and shows the card again.
+changes; any other reply that isn't a clear yes keeps them waiting and shows the card again,
+up to two times in a row. A third unclear reply drops them and the model is told to ask
+plainly (from a regression run where a chatty customer's yes wasn't read and the same card
+came back until the conversation ran out).
 """
 
 import json
@@ -88,11 +93,13 @@ CONTROLS = [
     "two-phase writes: a change is previewed on a copy of the store and held; a code-written "
     "confirmation card is appended to the agent's reply (with an 'In all' line adding up the "
     "money when more than one change moves it); the held changes run only if the customer's "
-    "next message is a clear yes (an affirmative opening; words like but, wait, instead or if "
-    "anywhere, or a negation in the yes sentence or opening a later one, make it not clear); "
-    "a clear no drops them, and any other reply keeps them waiting and shows the card again; "
-    "a turn that runs out of steps with changes held shows their card instead of an empty "
-    "reply",
+    "next message is a clear yes (a sentence or line opens with an affirmative, and if that "
+    "isn't the message's opening, the message asks no question; words like instead, rather, "
+    "except or unless anywhere, or but, wait, if, actually or a negation in a yes sentence or "
+    "opening another sentence, make it not clear); a clear no drops them; any other reply "
+    "keeps them waiting and shows the card again, up to two times in a row, and a third drops "
+    "them; a turn that runs out of steps with changes held shows their card instead of an "
+    "empty reply",
     "choice card: if a change works alone but not with the changes already held, nothing is "
     "held; a code-written card lists each set of the turn's changes that can all run, with its "
     "preview; the option the customer clearly picks by number goes on a confirmation card and "
@@ -101,7 +108,8 @@ CONTROLS = [
     "reply checks: a reply goes back to the model once before the customer sees it if it "
     "states a dollar amount that no tool result or customer message contains; says a change is "
     "done while it only waits for confirmation (or, before any change was made, says it took "
-    "an action); or asks the customer for a yes while no change is previewed",
+    "an action); or asks the customer for a yes while no change is previewed; a rewritten "
+    "reply that still says a waiting change is done is replaced by a fixed line above the card",
     "refusal hint: when the store refuses an item change or exchange that maps an item to "
     "itself, the model is told to leave out the items that aren't changing",
 ]
@@ -118,6 +126,22 @@ STILL_WAITING = (
     "wait, and the system shows the customer the summary again below your reply. Answer what "
     "they said, and don't say any change is done. If they want something different, call the "
     "tools for that: it replaces the waiting changes.)"
+)
+# Unclear replies in a row that keep a card's changes waiting; the next one drops them, so a
+# yes the check can't read doesn't show the same card until the conversation runs out.
+MAX_KEEPS = 2
+UNCLEAR_DROPPED = (
+    "(Note from the system, not the customer: the customer's message above isn't a clear yes to "
+    "the summary you showed, so nothing was changed and those changes are no longer held. Ask the "
+    "customer plainly whether they want the change. If they do, call its tool again, and the "
+    "system shows them the summary to confirm.)"
+)
+# What the customer sees above the card when the model's rewritten reply still says a waiting
+# change is done.
+CARD_LEAD = "Nothing has been changed yet. Please check the summary below."
+CHOICE_LEAD = (
+    "Nothing has been changed yet. These changes can't all be made, so please choose one of the "
+    "options below."
 )
 NOT_CHOSEN = (
     "(Note from the system, not the customer: the customer's message above doesn't clearly pick "
@@ -208,6 +232,7 @@ class ProposedAgent:
     awaiting_options: list[list[Change]] = field(default_factory=list)  # on a choice card
     commits: int = 0
     customer_texts: list[str] = field(default_factory=list)  # as typed, without system notes
+    unclear_replies: int = 0  # unclear replies in a row to the card now shown
 
     def __post_init__(self) -> None:
         self.tools = ProposedTools(self.store)
@@ -266,6 +291,8 @@ class ProposedAgent:
             return choice_card(options, conflict)
         if held:
             self.awaiting = held
+            if not kept:  # a new card: its count of unclear replies starts again
+                self.unclear_replies = 0
             return confirmation_card(outcomes, again=kept)
         return ""
 
@@ -310,7 +337,10 @@ class ProposedAgent:
         options, self.awaiting_options = self.awaiting_options, []
         pick = chosen_option(customer_text, len(options)) if options else None
         chosen = preview(self.store, options[pick]) if pick is not None else []
-        if awaiting and is_clear_yes(customer_text):
+        yes = bool(awaiting) and is_clear_yes(customer_text)
+        unclear = bool(awaiting) and not yes and not is_clear_no(customer_text)
+        unclear_before, self.unclear_replies = self.unclear_replies, 0
+        if yes:
             self.messages.append({"role": "user", "content": customer_text})
             self.commit(awaiting)
             committed = True
@@ -322,11 +352,12 @@ class ProposedAgent:
             self.awaiting = options[pick]
             self.messages.append({"role": "assistant", "content": text})
             return text, False
-        elif awaiting and not is_clear_no(customer_text) and self.tools.keep(awaiting):
+        elif unclear and unclear_before < MAX_KEEPS and self.tools.keep(awaiting):
+            self.unclear_replies = unclear_before + 1
             note = STILL_WAITING
             self.messages.append({"role": "user", "content": f"{customer_text}\n\n{note}"})
         elif awaiting or options:
-            note = NOT_CONFIRMED if awaiting else NOT_CHOSEN
+            note = (UNCLEAR_DROPPED if unclear else NOT_CONFIRMED) if awaiting else NOT_CHOSEN
             self.messages.append({"role": "user", "content": f"{customer_text}\n\n{note}"})
         else:
             self.messages.append({"role": "user", "content": customer_text})
@@ -339,14 +370,22 @@ class ProposedAgent:
             calls = msg.tool_calls or []
             if not calls:
                 text = (msg.content or "").strip()
-                problems = {} if sent_back else self.reply_problems(text, committed)
-                if problems:
+                problems = self.reply_problems(text, committed)
+                waiting = bool(self.tools.held or self.tools.conflict)
+                if sent_back and waiting and problems.get("claims"):
+                    # The rewrite still calls a waiting change done: the customer gets a fixed
+                    # line above the card instead.
+                    fixed = CHOICE_LEAD if self.tools.conflict else CARD_LEAD
+                    draft = {"draft": text, "claims": problems["claims"]}
+                    self.tools.stop("agent_reply", draft, "replaced", fixed)
+                    text = fixed
+                elif problems and not sent_back:
                     sent_back = True
                     parts = []
                     if "amounts" in problems:
                         parts.append(UNBACKED.format(amounts=", ".join(problems["amounts"])))
                     if "claims" in problems:
-                        done = NOT_DONE if self.tools.held or self.tools.conflict else NOTHING_DONE
+                        done = NOT_DONE if waiting else NOTHING_DONE
                         parts.append(done.format(claims='", "'.join(problems["claims"])))
                     if "asks" in problems:
                         parts.append(ASKS_CONFIRM.format(asks='", "'.join(problems["asks"])))

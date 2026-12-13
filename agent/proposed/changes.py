@@ -34,15 +34,15 @@ ONCE_PER_ORDER = {
     "make sure these are all the items you want to return.",
 }
 
-# A clear yes: an affirmative opening (after at most a few filler words), with nothing that
-# hedges or adds a condition. Anything else is not a confirmation.
+# An affirmative opening (after at most a few filler words). The yes check below applies it to
+# each sentence; anything that isn't a clear yes is not a confirmation.
 YES = re.compile(
     r"^\W*(?:(?:oh|um+|uh+|well|great|perfect|alright|ah|hmm+|okay so|thanks|thank you)\W+){0,3}"
     r"(?:yes|yeah|yep|yup|sure|ok|okay|confirm(?:ed)?|correct|go ahead|proceed|do it|"
     r"please (?:do|proceed|go ahead)|absolutely|definitely|sounds good)\b",
     re.IGNORECASE,
 )
-# Words that change or condition the request: they count anywhere in the message.
+# For a pick on the choice card: words that change or condition it count anywhere.
 HEDGE = re.compile(
     r"\b(?:but|wait|instead|except|hold on|actually|rather|unless|if|as long as)\b",
     re.IGNORECASE,
@@ -61,8 +61,33 @@ def hedged(text: str) -> bool:
     return bool(NEGATION.search(first)) or any(OPENS_WITH_NEGATION.match(s) for s in rest)
 
 
+# For the yes check (from the regression runs: a chatty customer's "Yes, please go ahead" came
+# after an apology, or "but" turned up in small talk, so a real yes wasn't read as one).
+MARKDOWN = re.compile(r"[*_`#>~]+")
+# These change the request: they count anywhere in the message.
+CHANGE_WORDS = re.compile(r"\b(?:instead|rather|except|unless|as long as)\b", re.IGNORECASE)
+# These are common in small talk too ("but I never did"), so, like a negation, they count in a
+# sentence with the yes or when they open another sentence ("But keep the color.").
+SOFT_HEDGE = re.compile(r"\b(?:but|wait|if|actually|hold on)\b", re.IGNORECASE)
+OPENS_WITH_SOFT_HEDGE = re.compile(r"^\W*(?:but|wait|if|actually|hold on)\b", re.IGNORECASE)
+
+
 def is_clear_yes(text: str) -> bool:
-    return bool(YES.match(text)) and not hedged(text)
+    """A sentence or line opens with an affirmative (markdown aside); if that isn't the
+    message's opening, the message asks no question. Nothing changes the request: no word like
+    instead, rather, except or unless anywhere, and no but, wait, if, actually or negation in a
+    yes sentence or opening another sentence."""
+    plain = MARKDOWN.sub("", text).strip()
+    parts = [s for s in SENTENCE_BREAK.split(plain) if s.strip()]
+    yes = {i for i, s in enumerate(parts) if YES.match(s)}
+    if not yes or (0 not in yes and "?" in plain) or CHANGE_WORDS.search(plain):
+        return False
+    for i, s in enumerate(parts):
+        if i in yes and (SOFT_HEDGE.search(s) or NEGATION.search(s)):
+            return False
+        if i not in yes and (OPENS_WITH_SOFT_HEDGE.match(s) or OPENS_WITH_NEGATION.match(s)):
+            return False
+    return True
 
 
 # A clear no: the reply opens by declining. Anything that is neither a clear yes nor a clear no
