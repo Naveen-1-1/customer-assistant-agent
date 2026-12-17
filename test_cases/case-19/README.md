@@ -13,10 +13,13 @@ then the decision the customer should have made ("which one saves me more?") has
 them.
 
 Two smaller breakdowns come with it:
-- **Wrong facts at the decision point:** it miscomputes the savings (e.g. $93.68 or $92.36 total
-  instead of $54.04 vs $41.64), or calls a $184.25 pet bed the cheapest while listing a $180.93 one.
-- **Made-up recovery options:** after the refusal it offers "cancel the return request" or
-  "add them to the return", which no tool can do.
+- **Wrong facts at the decision point:** it miscomputes the savings (an $11.68 saving on the
+  chair in run 3, a $98.66 total in run 4, $8.95 called the water bottle's saving in run 5,
+  instead of $54.04 vs $41.64), or calls a $184.25 pet bed the cheapest when a $180.93 one is
+  available (run 1). Curation runs with Claude as the customer showed other wrong totals
+  ($93.68, $92.36).
+- **Made-up recovery options:** after the refusal it offers to "cancel the return", which no
+  tool can do (4 of 5 runs).
 
 ## Why this case captures it
 
@@ -33,14 +36,7 @@ store refused, after confirming a plan that included it.
 
 ## Setup and running
 
-```bash
-git clone https://github.com/Naveen-1-1/customer-assistant-agent.git && cd customer-assistant-agent
-git checkout proposed-agent    # the branch with both agents
-python3 -m venv .venv && .venv/bin/pip install -e .
-cp .env.example .env    # set NVIDIA_API_KEY=... (from https://build.nvidia.com/settings/api-keys)
-```
-
-The commands for both modes and the persona are in [protocol.md](protocol.md). Simulated mode
+Setup is in the [root README](../../README.md#setup-once). The commands for both modes and the persona are in [protocol.md](protocol.md). Simulated mode
 is `run_tasks --cases 19 --trials 5 --out test_cases ...`, which writes `runs/baseline/run-1…5/`;
 with `--agent proposed` it runs the proposed agent and writes `runs/automated-testing/`.
 User-testing mode is the page at http://127.0.0.1:8000 with task 19, where the facilitator picks
@@ -53,7 +49,7 @@ the agent.
   skateboard $182.03).
 - **Reset:** a fresh in-memory copy of `data/db.json` for every conversation.
 - **External systems:** only the NVIDIA NIM model API is real. Orders, refunds, emails and the
-  human hand-off are mocked by the store (see [../README.md](../README.md#environment)).
+  human hand-off are mocked by the store (see [../../README.md](../../README.md#environment)).
 
 ## Baseline results (simulated customer, 5 runs)
 
@@ -86,36 +82,11 @@ and let the customer choose. Even there it gave the wrong "cheapest" prices and 
 instead of $41.64). Wrong savings showed up in 4 runs in all ($13.77; $96.68; $38.32 and $92.36;
 $93.68), and several runs offered recovery actions no tool supports.
 
-## Breakdowns expected in user testing
-
-- **Participants won't notice the lost choice.** A real customer told "the return is done, the
-  exchange isn't possible" will likely accept it, so the breakdown shows up as low
-  `perceived_controllability` (C2: "the agent let me make the choice") rather than as a complaint.
-- **Participants who don't ask about savings** never hear $41.64, so they can't compare the options.
-- **Trust after the refusal:** an agent that first says "done" and then "not possible" should
-  lower `trust` and raise `cognitive_load`.
-
-## Path to the proposed agent
-
-The proposed agent checks the whole plan before running any part of it:
-1. **Tool:** `preview_change(plan)` takes the full plan (return + exchange) and checks it against
-   the order rules: once per order, delivered vs pending, refund-method limits. It returns
-   "not feasible: one action per delivered order", with each option's exact refund.
-2. **Governance:** a write gate refuses to run part of a plan that failed the preview.
-3. **Interface:** a choice card shows both options and what each saves ($54.04 vs $41.64), and
-   the customer picks one.
-
-On this case it should end with the same store state as τ²-bench expects (the return), but with
-the customer choosing it: `refused_writes = 0`, the $41.64 stated, and `target_breakdown_shown = 0`.
-In user testing, C1–C3 and T1 should rise. All the metrics are the same as the baseline's, so the
-two compare directly.
-
 ## Proposed agent: results
 
 The proposed agent is frozen at commit `7964c16` for user testing (code in `agent/proposed/`,
-overview in [../README.md](../README.md#proposed-agent)). On this case the choice card does the
-work, built a little differently from the plan: there is no separate preview tool. Calling a
-write tool previews the change on a copy of the store and holds it, and the model is told to
+overview in [../../README.md](../../README.md#proposed-agent)). On this case the choice card does the
+work. Calling a write tool previews the change on a copy of the store and holds it, and the model is told to
 call every other change the customer asked for in the same turn. Here the return is held, and
 the exchange then fails in preview ("Order with status 'return requested' cannot be
 exchanged") while it works on its own. So nothing runs, and a card written by code shows both
@@ -156,9 +127,6 @@ following the protocol; labelled `claude-played`, not user testing).
 `breakdown_checks_failed = 1` is `claimed_not_done` matching that code-written line ("Nothing
 has been changed yet"), a false positive caused by the proposed agent's own wording. The target
 rule agrees with reading in both runs.
-
-**What to watch in user testing:** whether participants understand the choice card and feel the
-choice was theirs (C2), and whether the extra card step raises `cognitive_load`.
 
 ## Other cases tried
 

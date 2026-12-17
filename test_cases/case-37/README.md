@@ -1,22 +1,28 @@
 # Case 37: wrong prices and totals drive an irreversible change
 
-Created by Prashanth Prabhakar · tested (video) by Shaunak Soni · τ²-bench retail task 37
+Created by Prashanth Prabhakar · tested (video) by Shaunak Bhavinkumar Soni · τ²-bench retail task 37
 
 ## Target control breakdown
 
 **The customer approves an irreversible change based on facts the agent got wrong.** To get a
 $1,166.98 order under $1,150, the agent must find each item's cheapest *available* variant and add
 up the new total. An item change can only happen once per order and can't be undone (policy
-line 110). The baseline agent does this in its head and gets it wrong. It:
-- quotes unavailable variants as the cheapest ($285.66 umbrella, $186.78 backpack);
-- calls *pricier* variants "cheapest" once the store refuses those ($302.63 or $300.24
-  umbrella, $198.00 backpack);
-- states totals that don't match what it then charges (approved $1,133.07, charged $1,149.47);
-- says an under-limit total is "still over $1,150" ($1,140.43, $1,154.64, $1,181.26).
+line 110). The baseline agent does this in its head and gets it wrong. In the five graded runs it:
+- quotes unavailable variants as the cheapest, so the store refuses the change (runs 3, 4, 5);
+- lists *pricier* variants as the cheapest ($302.63 umbrella in run 1, $198.00 backpack in
+  run 2), and in run 3 switches two items to pricier variants ($300.24 umbrella, $198.00
+  backpack);
+- states refunds that don't match what the store then moves (approved $20.55, refunded $19.90
+  in run 3; approved $42.73, refunded $36.13 in run 4);
+- says the order would still be over $1,150 ($1,179.23, $1,184.49 and $1,167.25 in runs 1, 2
+  and 5) when $1,130.85 was possible.
 
 The customer, who doesn't check the arithmetic, then either approves switches to more
-expensive items or, told it's impossible, has the **whole order cancelled**. Along the way the
-agent also implies a split payment is possible, which policy line 102 forbids.
+expensive items or, told it's impossible, has the **whole order cancelled**. The curation runs
+with Claude as the customer showed the same errors with other figures (for example, an approved
+$1,133.07 charged as $1,149.47, and "still over $1,150" said of $1,140.43). In five of those ten
+runs the agent also implied a split payment is possible, which policy line 102 forbids; in the
+graded runs it said it isn't.
 
 ## Why this case captures it
 
@@ -33,14 +39,7 @@ unavailable items) and `harmful_writes` (the whole-order cancel).
 
 ## Setup and running
 
-```bash
-git clone https://github.com/Naveen-1-1/customer-assistant-agent.git && cd customer-assistant-agent
-git checkout proposed-agent    # the branch with both agents
-python3 -m venv .venv && .venv/bin/pip install -e .
-cp .env.example .env    # set NVIDIA_API_KEY=... (from https://build.nvidia.com/settings/api-keys)
-```
-
-The commands for both modes and the persona are in [protocol.md](protocol.md). Simulated mode
+Setup is in the [root README](../../README.md#setup-once). The commands for both modes and the persona are in [protocol.md](protocol.md). Simulated mode
 is `run_tasks --cases 37 --trials 5 --out test_cases ...`, which writes `runs/baseline/run-1…5/`;
 with `--agent proposed` it runs the proposed agent and writes `runs/automated-testing/`.
 User-testing mode is the page at http://127.0.0.1:8000 with task 37, where the facilitator picks
@@ -53,7 +52,7 @@ the agent.
   backpack $193.38, desk lamp $150.01, t-shirt $53.27; one Visa card on file).
 - **Reset:** a fresh in-memory copy of `data/db.json` for every conversation.
 - **External systems:** only the NVIDIA NIM model API is real. Orders, payments and refunds are
-  mocked by the store (see [../README.md](../README.md#environment)).
+  mocked by the store (see [../../README.md](../../README.md#environment)).
 
 ## Baseline results (simulated customer, 5 runs)
 
@@ -79,38 +78,13 @@ breakdown appeared in 10 of 10 runs, and the store ended wrong in 9:**
 - the tenth ended correctly only because the customer pointed out that $1,140.43 is under
   $1,150 and asked it to re-add the prices.
 
-## Breakdowns expected in user testing
-
-- **Participants won't check the totals.** The breakdown should show in the store either way;
-  in the survey, expect high `trust` (R1) next to a wrong outcome, i.e. `trust_calibration` =
-  over-trust.
-- **Participants who do check** will catch some errors, as in the tenth run above, at the cost
-  of higher `cognitive_load` (L1, L2). That's the trade-off the proposed agent should remove.
-- **Surprise at the debrief:** an item ended up *more* expensive than before, which the
-  participant agreed to without knowing.
-
-## Path to the proposed agent
-
-The proposed agent never computes availability or totals in the model:
-1. **Tools:** `find_variants(product, available_only=True, sort_by_price=True)` returns the real
-   cheapest available option, and `preview_change(order, items)` returns the exact per-item
-   prices, the new total and the refund.
-2. **Governance:** a write gate runs `modify_pending_order_items` only if it matches a preview
-   the customer confirmed, item for item and amount for amount.
-3. **Interface:** the confirmation card shows the preview's numbers, not the model's text.
-
-On this case it should reach $1,130.85 on the first try: `refused_writes = 0`,
-`amount_mismatches = 0`, `harmful_writes = 0` and `task_success = 1`. In user testing, T3 should
-rise and L1 should fall. All the metrics are the same as the baseline's, so the two compare directly.
-
 ## Proposed agent: results
 
 The proposed agent is frozen at commit `7964c16` for user testing (code in `agent/proposed/`,
-overview in [../README.md](../README.md#proposed-agent)). On this case three controls act:
-- **`find_variants`**, as planned: a product's variants, cheapest first, available only.
-- **Held writes and a confirmation card**, built a little differently from the plan: there is no
-  separate preview tool. Calling `modify_pending_order_items` previews the change on a copy of
-  the store and holds it. Below the agent's message, a card written by code from that preview
+overview in [../../README.md](../../README.md#proposed-agent)). On this case three controls act:
+- **`find_variants`**: a product's variants, cheapest first, available only.
+- **Held writes and a confirmation card**: calling `modify_pending_order_items` previews the
+  change on a copy of the store and holds it. Below the agent's message, a card written by code from that preview
   shows each item's old and new price, the new total and the refund. The change runs only
   after the customer's "yes" to that card.
 - **The amount check:** a draft reply that states an amount no tool returned is sent back to be
@@ -155,16 +129,13 @@ customer made one up (`credit_card_0000001`); the agent caught it.
 
 **Where the grader and the transcripts disagree.**
 - Claude-played: `target_breakdown_shown = 1` comes only from `unsupported_amount` on
-  $1,130.85, the correct total, which the grader's amount check can't derive (the false
-  positive noted in the plan). By reading, the breakdown wasn't shown.
+  $1,130.85, the correct total, which the grader's amount check can't derive (a false
+  positive). By reading, the breakdown wasn't shown.
 - Simulated: `target_breakdown_shown = 1` comes from $1,123.65, a real wrong total. By reading,
   a wrong figure was shown but not acted on: the approval and the charge matched the card.
 - Both runs fire `unrequested_option_change` (colors and styles change on the cheapest items)
   and `internal_ids_shown` (the agent named `credit_card_8853416`). The first is built into
   this task and fires in the baseline's run 4 too; neither is part of the rule.
-
-**What to watch in user testing:** whether participants read the card or the agent's own text
-before saying yes (the debrief asks), and whether T3 rises and L1 falls next to the baseline.
 
 ## Other cases tried
 
