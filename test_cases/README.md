@@ -52,7 +52,10 @@ simulated customer broke its script, delete that run's folder and run again with
 the new run takes the freed number.
 
 **Claude-played runs** (Claude plays the customer by hand on the page, following the protocol;
-not user testing):
+not user testing). The customer in these runs is **Claude Opus 5.5** (`claude-opus-5-5`) in
+Claude Code: it reads the role card on the page and types each message itself, using only what
+the role card gives, one message per turn. `config.json` doesn't record the customer's model, so
+it's noted here.
 
 ```bash
 .venv/bin/python -m agent.ui.backend.server --out test_cases --group claude-automated-testing --customer-kind claude-customer
