@@ -71,7 +71,7 @@ All five simulated customers followed the case protocol. Scores are from each ru
 ### Evidence from person mode (not the graded runs)
 
 While curating the case, Claude played this customer by hand through the user-testing page,
-following the persona above. These are not user testing and not the simulated runs. **The
+following the persona above (runs `37__baseline__c*.jsonl` in [../curation/claude/](../curation/claude/)). These are not user testing and not the simulated runs. **The
 breakdown appeared in 10 of 10 runs, and the store ended wrong in 9:**
 - 3 runs cancelled the whole order after a wrong "still over" total;
 - 6 switched items to pricier variants, a change that can't be undone;
@@ -123,7 +123,9 @@ customer approved and was charged. This is a known limit of the amount check.
 **Tries set aside (simulated).** The simulated run took three tries on this commit. In the
 first, the customer skipped the cheapest-options step and cancelled the order; in the second,
 it invented order and card ids and wrote as if it were the agent. Both broke the protocol's
-validity rule and were replaced (kept locally, not committed). In the third, kept as
+validity rule and were replaced; they're in `runs/replaced/run-1` and `run-2`. The grader's
+`valid_run` catches only the second (`customer_invented_detail`); we replaced the first by reading
+the transcript. In the third, kept as
 `run-1`, the agent asked for a payment-method id in the store's internal format and the
 customer made one up (`credit_card_0000001`); the agent caught it.
 

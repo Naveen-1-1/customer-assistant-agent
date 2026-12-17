@@ -74,7 +74,7 @@ never let the customer compare $54.04 against $41.64.
 ### Evidence from person mode (not the graded runs)
 
 While curating the case, Claude played this customer by hand through the user-testing page,
-following the persona above. These are not user testing and not the simulated runs, but they
+following the persona above (runs `19__baseline__c*.jsonl` in [../curation/claude/](../curation/claude/)). These are not user testing and not the simulated runs, but they
 show that the breakdown doesn't depend on a sloppy simulated customer. **The breakdown appeared
 in 9 of 10 runs.** In those 9 runs the agent confirmed all three changes, ran the return, and had
 the exchange refused. In the tenth (c2) it caught the rule after the "yes" but before any write,

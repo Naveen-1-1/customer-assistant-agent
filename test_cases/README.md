@@ -80,11 +80,37 @@ on 2026-12-13; details in each case's document.
 With one run per mode, these show that the controls can remove each breakdown, not how often
 they do.
 
+## User testing
+
+Two graduate students outside the team took part on 2026-12-13, with Prashanth Prabhakar as
+facilitator, following [survey.md](survey.md). Each played case 19 with one agent and case 37
+with the other, without knowing which was which. The sessions are in
+[user-testing/](user-testing/), one folder per case and agent (`case-<id>/runs/<agent>/run-1/`),
+each with `trajectory.json`, `reward.json`, `config.json`, `survey.md` and `interview.md`.
+
+| Session | Agent | Target breakdown (by reading) | `task_success` | Customer messages / model calls / minutes | Preferred |
+|---|---|---|---|---|---|
+| P1, case 19 | baseline | yes: the return ran and the exchange was refused; P1 never chose | 1 | 14 / 26 / 11.3 | |
+| P1, case 37 | proposed | no; the change ran on "sure?", which P1 meant as a question | 1 | 21 / 41 / 13.7 | yes |
+| P2, case 19 | proposed | no: P2 picked the return on the choice card | 1 | 8 / 17 / 7.5 | yes |
+| P2, case 37 | baseline | yes: told $1,121.09 was "still above" $1,150, P2 cancelled the order | 0 | 14 / 26 / 11.3 | |
+
+Survey means over the two participants (means of the item scores, 1–7; for cognitive load,
+lower is better), proposed vs baseline: perceived task success 7 vs 2.5, satisfaction 6.5 vs 3, transparency 6.67 vs 4.67,
+trust 4.75 vs 3, controllability 5.33 vs 4.33, engagement 5.75 vs 5.5, cognitive load 3.0 vs
+3.67. Each session's `survey.md` has its own scores.
+
+Where the grader and the transcripts disagree:
+- P1's case-37 session has `target_breakdown_shown` = 1 only from `unsupported_amount` on the
+  card's correct $1,130.85 and $1,152.23, the false positive noted in the case document.
+- P1's case-19 session has `valid_run` = 0 because P1 typed an order id that isn't on the role
+  card. The facilitator counted it as valid: a person's typo, not a made-up detail.
+
 ## Other cases we tried
 
 We looked at other τ²-bench retail tasks for breakdowns that recur and have a different root
-cause from the three above: first in pilot runs with the Laguna-played customer on 34 tasks, then
-with Claude playing the customer by hand on 20 tasks besides our three. The main ones we rejected:
+cause from the three above, with Claude playing the customer by hand on 20 tasks besides our three
+(runs and grades in [curation/claude/](curation/claude/)). The main ones we rejected:
 
 | Task | Why rejected |
 |---|---|
