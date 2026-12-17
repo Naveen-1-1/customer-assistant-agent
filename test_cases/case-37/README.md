@@ -1,6 +1,6 @@
 # Case 37: wrong prices and totals drive an irreversible change
 
-Created by Prashanth Prabhakar · tested (video) by Shaunak Bhavinkumar Soni · τ²-bench retail task 37
+Created by Prashanth Prabhakar · tested (video) by Shaunak Bhavinkumar Soni · retail task 37 in the dataset
 
 ## Target control breakdown
 

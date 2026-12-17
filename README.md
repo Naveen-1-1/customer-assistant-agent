@@ -1,10 +1,8 @@
-# Customer-assistant agent
+# Customer Assistant Agent
 
-CS 6983 Group 5 (Naveen Shankar, Prashanth Prabhakar, Shaunak Bhavinkumar Soni). A tool-calling
-customer-support agent on τ²-bench's retail store, in two versions: τ²-bench's reference agent
-(the baseline), and our proposed agent, which keeps the same model, prompt and tools and enforces
-the store's rules in code. The design and results are in our report; this file covers setup and
-running.
+A tool-calling customer-support agent on the retail store of the τ²-bench dataset, in two
+versions: the dataset's reference agent (the baseline), and our proposed agent, which keeps the
+same model, prompt and tools and enforces the store's rules in code.
 
 ## Setup
 
@@ -56,12 +54,12 @@ model, so it's noted here.
 
 | Path | What it is |
 |---|---|
-| `agent/baseline/` | τ²-bench's reference agent, its 16 retail tools and the model client |
+| `agent/baseline/` | The dataset's reference agent, its 16 retail tools and the model client |
 | `agent/proposed/` | Our proposed agent: the controls around the same model, frozen at `7964c16` |
 | `agent/store/` | The store; every conversation starts from a fresh in-memory copy of `data/db.json` |
 | `agent/evaluation/` | The simulated customer, the run script and the grader that writes `reward.json` |
 | `agent/ui/` | The web page for user testing and Claude-played runs |
-| `data/` | τ²-bench's retail data and policy, unmodified ([data/README.md](data/README.md)) |
+| `data/` | The dataset's retail data and policy, unmodified ([data/README.md](data/README.md)) |
 | `test_cases/` | The three cases, their runs and the user-testing sessions ([test_cases/README.md](test_cases/README.md)) |
 
 Every run in `test_cases/` and every user-testing session used the proposed agent at `7964c16`.

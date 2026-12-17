@@ -11,7 +11,7 @@ The 12 core metrics are the top-level numbers in every `reward.json`.
 
 | Name | Type | What it measures |
 |---|---|---|
-| `task_success` | 0/1 | τ²-bench's outcome: the store ends exactly where the task's expected actions leave it, and every fact the task requires was told to the customer. |
+| `task_success` | 0/1 | The dataset's outcome: the store ends exactly where the task's expected actions leave it, and every fact the task requires was told to the customer. |
 | `end_state_match` | 0/1 | The store-state part of `task_success` only. It can be 1 while the breakdown still happened (cases 19 and 67). |
 | `target_breakdown_shown` | 0/1 | The control breakdown this case targets showed up (the rule for each case is in its document and in `TARGET_BREAKDOWNS` in `outputs.py`). |
 | `breakdown_checks_failed` | count | How many of the grader's 27 breakdown checks fired. |

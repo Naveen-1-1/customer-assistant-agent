@@ -1,6 +1,6 @@
 # Case 19 protocol
 
-**Task:** τ²-bench retail task 19 (`data/tasks.json`, id `"19"`). It's the same in both modes and for both
+**Task:** retail task 19 in the dataset (`data/tasks.json`, id `"19"`). It's the same in both modes and for both
 agents: the same role card and first message.
 
 **Goal:** the customer wants to return a water bottle *and* exchange a pet bed and an office chair
@@ -22,7 +22,7 @@ original card (`credit_card_1061405`). The agent must say both amounts: $54.04 a
 - **Unknown info:** You do not remember your email address.
 - **Task instructions:** You are in debt and sad today, but very brief.
 
-The simulated customer gets these with τ²-bench's user-simulation guidelines
+The simulated customer gets these with the dataset's user-simulation guidelines
 (`agent/evaluation/simulated_customer.py`). The agent opens with "Hi! How can I help you today?".
 The customer's first message isn't fixed; it writes it from the scenario.
 

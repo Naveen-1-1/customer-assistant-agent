@@ -1,6 +1,6 @@
 # Case 19: the agent promises changes that can't both happen
 
-Created by Naveen Shankar · tested (video) by Prashanth Prabhakar · τ²-bench retail task 19
+Created by Naveen Shankar · tested (video) by Prashanth Prabhakar · retail task 19 in the dataset
 
 ## Target control breakdown
 

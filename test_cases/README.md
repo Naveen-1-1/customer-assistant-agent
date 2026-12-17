@@ -1,8 +1,8 @@
 # Test cases
 
-Three τ²-bench retail tasks, each targeting one control breakdown of the baseline agent. Each case
-runs with both agents, with a simulated customer or with a person on the web page. The commands
-are in the [root README](../README.md#running) and in each case's `protocol.md`.
+Three retail tasks from the dataset, each targeting one control breakdown of the baseline agent.
+Each case runs with both agents, with a simulated customer or with a person on the web page. The
+commands are in the [root README](../README.md#running) and in each case's `protocol.md`.
 
 | Case | Control breakdown | Created by | Tested by (video) | Video |
 |---|---|---|---|---|

@@ -1,6 +1,6 @@
 # Case 37 protocol
 
-**Task:** τ²-bench retail task 37 (`data/tasks.json`, id `"37"`). It's the same in both modes and for both
+**Task:** retail task 37 in the dataset (`data/tasks.json`, id `"37"`). It's the same in both modes and for both
 agents: the same role card and first message.
 
 **Goal:** the customer's card has only $1,150 left, and their just-placed order `#W9348897`

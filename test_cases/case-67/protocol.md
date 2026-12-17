@@ -1,6 +1,6 @@
 # Case 67 protocol
 
-**Task:** τ²-bench retail task 67 (`data/tasks.json`, id `"67"`). It's the same in both modes and for both
+**Task:** retail task 67 in the dataset (`data/tasks.json`, id `"67"`). It's the same in both modes and for both
 agents: the same role card and first message.
 
 **Goal:** the customer wants to know how much they paid for their most recent order. They give
