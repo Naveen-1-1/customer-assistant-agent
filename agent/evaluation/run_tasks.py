@@ -1,16 +1,17 @@
 r"""Run τ²-bench tasks with the simulated customer against the baseline or the proposed agent.
 
-    python -m agent.evaluation.run_tasks --cases 19 --trials 5 --out test_cases \
+    python -m agent.evaluation.run_tasks --cases 19 --trials 5 \
         --model poolside/laguna-xs-2.1 --user-model poolside/laguna-xs-2.1
-    python -m agent.evaluation.run_tasks --agent proposed --cases 19 --trials 1 --out test_cases \
+    python -m agent.evaluation.run_tasks --agent proposed --cases 19 --trials 1 \
         --model poolside/laguna-xs-2.1 --user-model poolside/laguna-xs-2.1
 
 Each conversation starts from a fresh copy of the store and writes one folder,
 `<out>/case-<task>/runs/<group>/run-<n>/`, with `trajectory.json`, `reward.json` and
-`config.json` (see `agent/evaluation/outputs.py`). The group defaults to `baseline` for the
-baseline and `automated-testing` for the proposed agent. Run numbers continue from the folders
-already there, filling gaps first, so deleting an invalid run and running `--trials 1` again
-replaces it. Without `--out`, folders go to `var/eval/<timestamp>/` (not tracked by git).
+`config.json` (see `agent/evaluation/outputs.py`). `<out>` defaults to the project's
+`test_cases/`, and a relative `--out` is read from the project folder. The group defaults to
+`baseline` for the baseline and `automated-testing` for the proposed agent. Run numbers continue
+from the folders already there, filling gaps first, so deleting an invalid run and running
+`--trials 1` again replaces it.
 """
 
 import argparse
@@ -29,7 +30,7 @@ from agent.baseline.model_client import InfraError
 from agent.evaluation.grader import db_state, load_db, load_tasks
 from agent.evaluation.outputs import call_event, next_run_numbers, notes, run_folder, write_run
 from agent.evaluation.simulated_customer import OPENERS, CustomerSimulator, stop_reason
-from agent.settings import Settings, get_settings
+from agent.settings import PROJECT_ROOT, Settings, get_settings
 from agent.store import InMemoryBackend, RetailStore
 
 
@@ -137,7 +138,7 @@ async def main(args: argparse.Namespace) -> None:
     limiter = InMemoryRateLimiter(
         requests_per_second=args.rpm / 60, check_every_n_seconds=0.1, max_bucket_size=4
     )
-    out = args.out or settings.var_dir / "eval" / datetime.now().strftime("%Y%m%d-%H%M%S")
+    out = PROJECT_ROOT / (args.out or "test_cases")  # an absolute --out stays as it is
     tasks = load_tasks()
     # Run numbers are chosen up front, so concurrent runs never pick the same folder.
     group = args.group or ("baseline" if args.agent == "baseline" else "automated-testing")
@@ -179,7 +180,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--model", required=True, help="NIM model id for the agent")
     p.add_argument("--user-model", required=True, help="NIM model id for the simulated customer")
     p.add_argument("--trials", type=int, default=1, help="runs per case")
-    p.add_argument("--out", type=Path, help="root of the case folders (e.g. test_cases)")
+    p.add_argument(
+        "--out", type=Path, help="root of the case folders (default: the project's test_cases/)"
+    )
     p.add_argument("--concurrency", type=int, default=3)
     p.add_argument("--rpm", type=float, default=35, help="requests per minute across all calls")
     p.add_argument("--max-turns", type=int, default=30, help="customer messages per conversation")

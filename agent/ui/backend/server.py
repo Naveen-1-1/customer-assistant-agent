@@ -3,8 +3,7 @@ baseline or the proposed agent on one τ²-bench task.
 
     python -m agent.ui.backend.server                      # http://127.0.0.1:8000
     python -m agent.ui.backend.server --port 8001 --model poolside/laguna-xs-2.1
-    python -m agent.ui.backend.server --out test_cases --group claude-automated-testing \
-        --customer-kind claude-customer                    # Claude-played runs
+    python -m agent.ui.backend.server --customer-kind claude-customer   # Claude-played runs
 
 The page itself lives in `agent/ui/frontend/` and is served as static files.
 
@@ -12,9 +11,11 @@ Each session gets a fresh store and the agent picked on the page. The person tal
 exactly as the simulated customer does: their message goes to the agent's `reply`, and the
 agent's reply comes back. When the session ends, it writes the same run folder as a simulated
 run (`trajectory.json`, `reward.json`, `config.json`, with mode "human") to
-`var/eval/user-testing-<date>/case-<task>/runs/<agent>/run-<n>/`. `--out` and `--group` change
-where it goes; `--customer-kind claude-customer` labels the runs as Claude-played (mode
-"claude-played"), not user testing.
+`test_cases/user-testing/case-<task>/runs/<agent>/run-<n>/`. `--customer-kind claude-customer`
+labels the runs as Claude-played (mode "claude-played"), not user testing, and writes them next
+to the simulated runs: `test_cases/case-<task>/runs/claude-automated-testing/run-<n>/` for the
+proposed agent, `.../claude-baseline/...` for the baseline. `--out` and `--group` change where
+a run goes; a relative `--out` is read from the project folder.
 """
 
 import argparse
@@ -47,12 +48,21 @@ CUSTOMER_KINDS = ("person", "claude-customer")
 
 app = FastAPI(title="Customer agent: user testing")
 app.state.model = MODEL
-app.state.out = None  # default: var/eval/user-testing-<date>
-app.state.group = None  # default: the agent's name
+app.state.out = None  # default: see default_place
+app.state.group = None  # default: see default_place
 app.state.customer_kind = "person"
 settings = get_settings()
 limiter = InMemoryRateLimiter(requests_per_second=35 / 60, check_every_n_seconds=0.1)
 sessions: dict[str, "Session"] = {}
+
+
+def default_place(agent: str, customer_kind: str) -> tuple[Path, str]:
+    """Where a session's run folder goes unless `--out` or `--group` says otherwise: the root of
+    the case folders and the runs subfolder."""
+    if customer_kind == "claude-customer":
+        group = "claude-automated-testing" if agent == "proposed" else f"claude-{agent}"
+        return PROJECT_ROOT / "test_cases", group
+    return PROJECT_ROOT / "test_cases" / "user-testing", agent
 
 
 class Session:
@@ -105,8 +115,9 @@ class Session:
                 seconds=time.monotonic() - self.started,
             )
         )
-        out = app.state.out or settings.var_dir / "eval" / f"user-testing-{datetime.now():%Y%m%d}"
-        group = app.state.group or self.agent_name
+        default_out, default_group = default_place(self.agent_name, self.meta["customer_kind"])
+        out = app.state.out or default_out
+        group = app.state.group or default_group
         task_id = self.task["id"]
         n = next_run_numbers(out, task_id, 1, group)[0]
         self.events[0]["trial"] = n
@@ -197,8 +208,10 @@ def main() -> None:
     p.add_argument("--model", default=MODEL, help="NIM model id for the agent")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
-    p.add_argument("--out", type=Path, help="root of the case folders (default: var/eval/...)")
-    p.add_argument("--group", help="runs subfolder (default: the agent's name)")
+    p.add_argument(
+        "--out", type=Path, help="root of the case folders (default: in the project's test_cases/)"
+    )
+    p.add_argument("--group", help="runs subfolder (default: from the agent and --customer-kind)")
     p.add_argument(
         "--customer-kind",
         choices=CUSTOMER_KINDS,

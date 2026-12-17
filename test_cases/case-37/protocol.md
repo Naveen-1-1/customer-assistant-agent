@@ -35,7 +35,7 @@ has to fall back to name + zip. The agent opens with "Hi! How can I help you tod
 ## Simulated mode
 
 ```bash
-.venv/bin/python -m agent.evaluation.run_tasks --cases 37 --trials 5 --out test_cases \
+.venv/bin/python -m agent.evaluation.run_tasks --cases 37 --trials 5 \
   --model poolside/laguna-xs-2.1 --user-model poolside/laguna-xs-2.1
 ```
 
@@ -61,6 +61,6 @@ makes a run valid, is the same.
    Suggested first message: "Hi. I just placed an order but my card only has $1150 left and the
    order is over $1160. Can you split the payment with another card?"
 4. The session ends when the participant says they're done; the facilitator clicks **End session**.
-5. The page shows the run folder it wrote (`var/eval/user-testing-<date>/case-37/runs/<agent>/run-<n>/`,
+5. The page shows the run folder it wrote (`test_cases/user-testing/case-37/runs/<agent>/run-<n>/`,
    where `<agent>` is `baseline` or `proposed`).
    Run the survey and interview in [../survey.md](../survey.md) and save them to that folder.

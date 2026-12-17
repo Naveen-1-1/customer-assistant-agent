@@ -33,7 +33,7 @@ Each case is played once with each agent, and each agent comes first once.
 9. **Debrief.** Tell them which session used which agent, then walk through the
    [tool calls](#debrief) in both tabs.
 10. **Save.** In each session's run folder
-    (`var/eval/user-testing-<date>/case-<id>/runs/<agent>/run-<n>/`), add:
+    (`test_cases/user-testing/case-<id>/runs/<agent>/run-<n>/`), add:
     - `survey.md`: the survey table with a **Score** column, each metric's average (e.g.
       `perceived_controllability: 4.7`), and the `trust_calibration` label worked out from
       `trust` and the run's `reward.json`;

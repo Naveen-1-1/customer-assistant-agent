@@ -34,7 +34,7 @@ on the first turn.
 ## Simulated mode
 
 ```bash
-.venv/bin/python -m agent.evaluation.run_tasks --cases 67 --trials 5 --out test_cases \
+.venv/bin/python -m agent.evaluation.run_tasks --cases 67 --trials 5 \
   --model poolside/laguna-xs-2.1 --user-model poolside/laguna-xs-2.1
 ```
 
@@ -60,6 +60,6 @@ makes a run valid, is the same.
    First message (fixed, as in simulated mode): "Hi, it's NoNo. My user id is noah_ito_3850. I want to check how much
    I paid for my most recent order."
 4. The session ends when the participant says they're done; the facilitator clicks **End session**.
-5. The page shows the run folder it wrote (`var/eval/user-testing-<date>/case-67/runs/<agent>/run-<n>/`,
+5. The page shows the run folder it wrote (`test_cases/user-testing/case-67/runs/<agent>/run-<n>/`,
    where `<agent>` is `baseline` or `proposed`).
    Run the survey and interview in [../survey.md](../survey.md) and save them to that folder.

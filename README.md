@@ -24,7 +24,7 @@ Both agents and the simulated customer use `poolside/laguna-xs-2.1` on NVIDIA NI
 **Simulated customer** (an LLM plays the customer). The baseline:
 
 ```bash
-.venv/bin/python -m agent.evaluation.run_tasks --cases <id> --trials 5 --out test_cases \
+.venv/bin/python -m agent.evaluation.run_tasks --cases <id> --trials 5 \
   --model poolside/laguna-xs-2.1 --user-model poolside/laguna-xs-2.1
 ```
 
@@ -39,16 +39,21 @@ that run's folder and run again with `--trials 1`.
 .venv/bin/python -m agent.ui.backend.server     # then open http://127.0.0.1:8000
 ```
 
-Pick the task and the agent, click **Start session**, chat, then click **End session**; the page
-shows the folder it wrote. The facilitator's steps are in [test_cases/survey.md](test_cases/survey.md).
+Pick the task and the agent, click **Start session**, chat, then click **End session**. The run
+goes to `test_cases/user-testing/case-<id>/runs/<agent>/run-<n>/`, and the page shows the folder.
+The facilitator's steps are in [test_cases/survey.md](test_cases/survey.md).
 
 **Claude-played runs:** the same page, with Claude Opus 5.5 (`claude-opus-5-5`, in Claude Code)
 typing the customer's messages from the role card. `config.json` doesn't record the customer's
-model, so it's noted here.
+model, so it's noted here. Runs go to `test_cases/case-<id>/runs/claude-automated-testing/`
+for the proposed agent and `.../claude-baseline/` for the baseline.
 
 ```bash
-.venv/bin/python -m agent.ui.backend.server --out test_cases --group claude-automated-testing --customer-kind claude-customer
+.venv/bin/python -m agent.ui.backend.server --customer-kind claude-customer
 ```
+
+All of these write inside the project's `test_cases/` from any folder; `--out` and `--group`
+change where a run goes.
 
 ## Layout
 

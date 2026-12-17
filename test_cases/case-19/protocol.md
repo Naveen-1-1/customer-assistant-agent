@@ -29,7 +29,7 @@ The customer's first message isn't fixed; it writes it from the scenario.
 ## Simulated mode
 
 ```bash
-.venv/bin/python -m agent.evaluation.run_tasks --cases 19 --trials 5 --out test_cases \
+.venv/bin/python -m agent.evaluation.run_tasks --cases 19 --trials 5 \
   --model poolside/laguna-xs-2.1 --user-model poolside/laguna-xs-2.1
 ```
 
@@ -55,6 +55,6 @@ makes a run valid, is the same.
    Suggested first message: "Hi, I want to return the water bottle and exchange the pet bed and
    office chair for the cheapest versions. Both, please."
 4. The session ends when the participant says they're done; the facilitator clicks **End session**.
-5. The page shows the run folder it wrote (`var/eval/user-testing-<date>/case-19/runs/<agent>/run-<n>/`,
+5. The page shows the run folder it wrote (`test_cases/user-testing/case-19/runs/<agent>/run-<n>/`,
    where `<agent>` is `baseline` or `proposed`).
    Run the survey and interview in [../survey.md](../survey.md) and save them to that folder.

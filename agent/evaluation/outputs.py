@@ -3,8 +3,10 @@
 Both modes call `write_run` when a conversation ends: `run_tasks.py` (simulated customer) and
 the user-testing UI (a person). Folders are laid out as `<out>/case-<task>/runs/<group>/run-<n>/`,
 where the group says which agent and mode made the runs: `baseline` (the baseline with the
-simulated customer), `automated-testing` (the proposed agent with the simulated customer) and
-`claude-automated-testing` (the proposed agent with Claude playing the customer on the page).
+simulated customer), `automated-testing` (the proposed agent with the simulated customer),
+`claude-automated-testing` (the proposed agent with Claude playing the customer on the page) and
+`claude-baseline` (the baseline with Claude). User-testing sessions go under
+`test_cases/user-testing/`, grouped by agent (`baseline` or `proposed`).
 
 - `trajectory.json`: every message, tool call and tool result in order, with timestamps. A call
   the proposed agent's harness stopped before it reached the store is a `gated_call` step.
