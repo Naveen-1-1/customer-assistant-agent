@@ -1,8 +1,7 @@
 # User testing: protocol, survey and interview
 
 Two participants, two sessions each. The metric each survey item feeds is in
-[metrics.md](metrics.md). The sessions from 2026-12-13 are in [user-testing/](user-testing/), and
-the results are in [README.md](README.md#user-testing).
+[metrics.md](metrics.md). The sessions from 2026-12-13 are in [user-testing/](user-testing/).
 
 ## Session order
 
